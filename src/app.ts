@@ -1488,6 +1488,7 @@ async function exchange(manual = false) {
 app.addEventListener("click", (e) => {
   const id = (e.target as HTMLElement).closest("button")?.id;
   if (!cloudSession || !["enableSync", "syncNow"].includes(id || "")) return;
+  if (editing()) return;
   const owner = cloudSession.user.id;
   if (id === "enableSync" && automatic()) {
     localStorage.removeItem(autoKey);
