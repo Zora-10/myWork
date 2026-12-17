@@ -27,7 +27,12 @@ export function canonical(value: unknown) {
   });
 }
 // A missing record relative to the last common snapshot represents deletion.
-export function merge(base: Snapshot, device: Snapshot, remote: Snapshot) {
+export function merge(
+  base: Snapshot,
+  device: Snapshot,
+  remote: Snapshot,
+  conflictSuffix = " (conflict copy)",
+) {
   const result = empty(),
     conflicts: string[] = [];
   const local = publicData(device);
@@ -63,7 +68,7 @@ export function merge(base: Snapshot, device: Snapshot, remote: Snapshot) {
           result[g].push({
             ...right,
             id: crypto.randomUUID(),
-            [field]: String(right[field]) + " (conflict copy)",
+            [field]: String(right[field]) + conflictSuffix,
           });
         }
       }

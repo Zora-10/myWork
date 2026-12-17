@@ -108,7 +108,7 @@ function toast(message: string) {
     el.setAttribute("role", "status");
     document.body.append(el);
   }
-  el.textContent = message;
+  el.textContent = ui(message);
   el.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => el?.classList.remove("show"), 2800);
@@ -141,7 +141,9 @@ const statuses: Status[] = [
   "Completed",
   "Cancelled",
 ];
+import { chinese } from "./i18n";
 const labels: Record<string, string> = {
+  ...chinese,
   "Project detail": "项目详情",
   Home: "首页",
   Tasks: "待办",
@@ -155,9 +157,34 @@ const labels: Record<string, string> = {
   Glossary: "术语",
   Reports: "汇报",
   Analytics: "统计",
-  "AI Assistant": "AI 助手",
+  "AI Assistant": "智能助手",
 };
 const tr = (a: string, b: string) => (state.lang === "cn" ? b : a);
+function ui(key: string) {
+  return state.lang === "cn" && Object.hasOwn(labels, key) ? labels[key] : key;
+}
+function connectionText(message: string) {
+  if (state.lang !== "cn") return message;
+  for (const [start, cn] of [
+    ["Signed in · ", "已登录 · "],
+    ["Synced · ", "已同步 · "],
+    ["Uploaded selected snapshot. Revision ", "已上传快照，版本 "],
+    ["Cloud request failed (", "云端请求失败（"],
+  ]) {
+    if (message.startsWith(start)) return cn + message.slice(start.length);
+  }
+  if (message.startsWith("Sync pending · "))
+    return (
+      "等待同步 · " +
+      (ui(message.slice("Sync pending · ".length)) ===
+      message.slice("Sync pending · ".length)
+        ? "请检查网络和云端配置"
+        : ui(message.slice("Sync pending · ".length)))
+    );
+  return ui(message) === message
+    ? "云端操作失败，请检查账号、网络及配置"
+    : ui(message);
+}
 const esc = (s: unknown) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -182,6 +209,57 @@ const save = () => {
   render();
 };
 const app = document.querySelector<HTMLDivElement>("#app")!;
+// Native validation defaults to the browser locale, which may differ from myWork.
+app.addEventListener(
+  "invalid",
+  (e) => {
+    const field = e.target;
+    if (!(
+      field instanceof HTMLInputElement ||
+      field instanceof HTMLTextAreaElement ||
+      field instanceof HTMLSelectElement
+    ))
+      return;
+    const v = field.validity;
+    if (v.customError) return;
+    if (v.valueMissing)
+      field.setCustomValidity(tr("Please fill in this field.", "请填写此项。"));
+    else if (v.typeMismatch && field.type === "email")
+      field.setCustomValidity(
+        tr("Enter a valid email address.", "请输入有效的电子邮箱地址。"),
+      );
+    else if (v.tooShort && "minLength" in field)
+      field.setCustomValidity(
+        tr(
+          `Enter at least ${field.minLength} characters.`,
+          `请至少输入 ${field.minLength} 个字符。`,
+        ),
+      );
+    else field.setCustomValidity(tr("Check this value.", "请检查输入的内容。"));
+    const clear = () => {
+      field.setCustomValidity("");
+      field.removeEventListener("input", clear);
+      field.removeEventListener("change", clear);
+    };
+    field.addEventListener("input", clear);
+    field.addEventListener("change", clear);
+  },
+  true,
+);
+function filePicker(restore: boolean) {
+  return `<label class="pick-file">${ui(restore ? "Backup file" : "Restore backup")}<span>${icon("FolderOpen", 17)} ${tr("Choose file", "选择文件")}</span><input type="file" ${restore ? 'name="file" required' : 'id="import"'} accept=".json,application/json"><small>${tr("No file selected", "尚未选择文件")}</small></label>`;
+}
+app.addEventListener("change", (e) => {
+  const input = e.target;
+  if (
+    input instanceof HTMLInputElement &&
+    input.type === "file" &&
+    input.nextElementSibling
+  )
+    input.nextElementSibling.textContent =
+      input.files?.[0]?.name || tr("No file selected", "尚未选择文件");
+});
+
 const nav = ["Home", "Tasks", "Calendar", "Projects", "More"];
 const extra = [
   "Follow-ups",
@@ -203,9 +281,9 @@ function badge(name: string) {
 }
 function taskInfo(t: Task) {
   const late = active(t) && t.due && t.due < today();
-  return `<small class="meta"><b class="state-tag s${statuses.indexOf(t.status)}">${esc(t.status)}</b>
+  return `<small class="meta"><b class="state-tag s${statuses.indexOf(t.status)}">${esc(ui(t.status))}</b>
   ${t.date ? `<span>${icon("Calendar", 14)} ${t.date === today() ? tr("Today", "今天") : esc(t.date)}</span>` : ""}
-  ${t.priority ? `<span class="rank-${["Urgent", "High", "Medium", "Low"].indexOf(t.priority)}">${icon("Flag", 14)} ${esc(t.priority)}</span>` : ""}
+  ${t.priority ? `<span class="rank-${["Urgent", "High", "Medium", "Low"].indexOf(t.priority)}">${icon("Flag", 14)} ${esc(ui(t.priority))}</span>` : ""}
   ${late ? `<span class="late">${icon("Clock3", 14)} ${tr("Overdue", "逾期")}</span>` : ""}
   ${t.private ? `<span>${icon("LockKeyhole", 14)} ${tr("Local only", "仅本地")}</span>` : ""}</small>`;
 }
@@ -214,7 +292,7 @@ function rows(ts: Task[]) {
     ? ts
         .map(
           (t) =>
-            `<div class="task ${t.status === "Completed" ? "done" : ""}">${page === "Tasks" && selecting ? `<input type="checkbox" aria-label="Select ${esc(t.title)}" data-select="${esc(t.id)}" ${selected.has(t.id) ? "checked" : ""}>` : `<input type="checkbox" aria-label="Complete ${esc(t.title)}" data-toggle="${esc(t.id)}" ${t.status === "Completed" ? "checked" : ""}>`}<span>${esc(t.title)} ${t.focus === today() ? "★" : ""}${taskInfo(t)}</span><button data-edit="${esc(t.id)}" aria-label="Edit task">${icon("PenLine", 17)}</button></div>`,
+            `<div class="task ${t.status === "Completed" ? "done" : ""}">${page === "Tasks" && selecting ? `<input type="checkbox" aria-label="${ui("Select")} ${esc(t.title)}" data-select="${esc(t.id)}" ${selected.has(t.id) ? "checked" : ""}>` : `<input type="checkbox" aria-label="${tr("Complete", "完成")} ${esc(t.title)}" data-toggle="${esc(t.id)}" ${t.status === "Completed" ? "checked" : ""}>`}<span>${esc(t.title)} ${t.focus === today() ? "★" : ""}${taskInfo(t)}</span><button data-edit="${esc(t.id)}" aria-label="${ui("Edit task")}">${icon("PenLine", 17)}</button></div>`,
         )
         .join("")
     : `<p class="muted">${tr("Nothing here yet. Add a task to get started.", "暂无任务，新增一项开始吧。")}</p>`;
@@ -222,6 +300,7 @@ function rows(ts: Task[]) {
 function render() {
   document.body.classList.toggle("dark", state.dark);
   document.body.dataset.theme = state.theme || "mixed";
+  document.title = page === "Home" ? "myWork" : ui(page) + " · myWork";
   document.documentElement.lang = state.lang === "cn" ? "zh-CN" : "en";
   const visible = state.tasks.filter((t) => !t.deleted && !t.archived),
     pending = visible.filter(active),
@@ -271,7 +350,7 @@ function render() {
             return completed.filter((t) => t.completed === date(x)).length;
           }),
         );
-        return `<div class="bar">${c}<b style="height:${Math.max(2, (c / max) * 90)}px"></b>${d.toLocaleDateString("en", { weekday: "short" })}</div>`;
+        return `<div class="bar">${c}<b style="height:${Math.max(2, (c / max) * 90)}px"></b>${d.toLocaleDateString(state.lang === "cn" ? "zh-CN" : "en", { weekday: "short" })}</div>`;
       },
     ).join("")}</div></section></div>`;
   } else if (page === "Tasks" || page === "Follow-ups") {
@@ -320,23 +399,23 @@ function render() {
           : (a.due || "9999").localeCompare(b.due || "9999") ||
             rank.indexOf(a.priority) - rank.indexOf(b.priority),
     );
-    body = `<section class="panel tasklist"><form id="searchForm" class="searchbar"><input name="q" aria-label="Search tasks" placeholder="Search tasks, tags, projects…" value="${esc(query)}"><button class="primary">Search</button></form><details ${projectFilter || priorityFilter || dateFilter || contactFilter ? "open" : ""}><summary>${icon("SlidersHorizontal", 17)} Filters & sorting</summary><div class="filtergrid"><label>Status<select id="filter">${["All", "Today", ...statuses].map((s) => `<option ${filter === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label>Project<select id="projectFilter"><option value="">All projects</option>${state.projects.map((p) => `<option value="${esc(p.id)}" ${projectFilter === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><label>Priority<select id="priorityFilter"><option value="">All priorities</option>${rank.map((p) => `<option ${priorityFilter === p ? "selected" : ""}>${p}</option>`).join("")}</select></label><label>Planned date<input id="dateFilter" type="date" value="${dateFilter === "overdue" ? "" : esc(dateFilter)}"></label><label>Contact<input id="contactFilter" value="${esc(contactFilter)}"></label><label>Sort<select id="sort">${["smart", "name", "new"].map((p) => `<option ${sort === p ? "selected" : ""}>${p}</option>`).join("")}</select></label></div><button id="resetFilters">Clear filters</button> <button id="overdueFilter">Overdue only</button></details><div class="toolbar switches">${["all", "Inbox", "Someday"].map((x, i) => `<button data-bucket="${x}" aria-pressed="${(bucket || "all") === x}">${icon(["Tasks", "Inbox", "Clock3"][i], 17)} ${i ? x : "All"}</button>`).join("")}<button id="switchView">${icon(viewMode === "list" ? "Columns3" : "Tasks", 17)} ${viewMode === "list" ? "Board" : "List"}</button><button id="saveView">${icon("Bookmark", 17)} Save view</button></div><div class="toolbar">${(state.views || []).map((v, i) => `<button data-view="${i}">${esc(v.name)}</button><button data-remove-view="${i}" aria-label="Delete saved view">×</button>`).join("")}</div>${page === "Tasks" && selected.size ? `<div class="toolbar"><small>${selected.size} selected</small><button id="bulkComplete" ${selected.size ? "" : "disabled"}>Complete selected</button><button id="bulkTrash" ${selected.size ? "" : "disabled"}>Trash selected</button></div>` : ""}<div class="result-count">${icon(page, 17)} ${ts.length} ${page === "Tasks" ? tr("tasks", "个任务") : tr("follow-ups", "项跟进")}${page === "Tasks" ? `<button id="selectMode" aria-pressed="${selecting}">${icon(selecting ? "RotateCcw" : "CheckCheck", 15)} ${selecting ? "Cancel selection" : "Select"}</button>` : ""}</div>${
+    body = `<section class="panel tasklist"><form id="searchForm" class="searchbar"><input name="q" aria-label="${ui("Search tasks")}" placeholder="${ui("Search tasks, tags, projects…")}" value="${esc(query)}"><button class="primary">${ui("Search")}</button></form><details ${projectFilter || priorityFilter || dateFilter || contactFilter ? "open" : ""}><summary>${icon("SlidersHorizontal", 17)} ${ui("Filters & sorting")}</summary><div class="filtergrid"><label>${ui("Status")}<select id="filter">${["All", "Today", ...statuses].map((s) => `<option value="${s}" ${filter === s ? "selected" : ""}>${ui(s)}</option>`).join("")}</select></label><label>${ui("Project")}<select id="projectFilter"><option value="">${ui("All projects")}</option>${state.projects.map((p) => `<option value="${esc(p.id)}" ${projectFilter === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><label>${ui("Priority")}<select id="priorityFilter"><option value="">${ui("All priorities")}</option>${rank.map((p) => `<option value="${p}" ${priorityFilter === p ? "selected" : ""}>${ui(p)}</option>`).join("")}</select></label><label>${ui("Planned date")}<input id="dateFilter" type="date" value="${dateFilter === "overdue" ? "" : esc(dateFilter)}"></label><label>${ui("Contact")}<input id="contactFilter" value="${esc(contactFilter)}"></label><label>${ui("Sort")}<select id="sort">${["smart", "name", "new"].map((p) => `<option value="${p}" ${sort === p ? "selected" : ""}>${ui(p)}</option>`).join("")}</select></label></div><button id="resetFilters">${ui("Clear filters")}</button> <button id="overdueFilter">${ui("Overdue only")}</button></details><div class="toolbar switches">${["all", "Inbox", "Someday"].map((x, i) => `<button data-bucket="${x}" aria-pressed="${(bucket || "all") === x}">${icon(["Tasks", "Inbox", "Clock3"][i], 17)} ${ui(i ? x : "All")}</button>`).join("")}<button id="switchView">${icon(viewMode === "list" ? "Columns3" : "Tasks", 17)} ${ui(viewMode === "list" ? "Board" : "List")}</button><button id="saveView">${icon("Bookmark", 17)} ${ui("Save view")}</button></div><div class="toolbar">${(state.views || []).map((v, i) => `<button data-view="${i}">${esc(v.name)}</button><button data-remove-view="${i}" aria-label="${ui("Delete saved view")}">×</button>`).join("")}</div>${page === "Tasks" && selected.size ? `<div class="toolbar"><small>${selected.size} ${ui("selected")}</small><button id="bulkComplete" ${selected.size ? "" : "disabled"}>${ui("Complete selected")}</button><button id="bulkTrash" ${selected.size ? "" : "disabled"}>${ui("Trash selected")}</button></div>` : ""}<div class="result-count">${icon(page, 17)} ${ts.length} ${page === "Tasks" ? tr("tasks", "个任务") : tr("follow-ups", "项跟进")}${page === "Tasks" ? `<button id="selectMode" aria-pressed="${selecting}">${icon(selecting ? "RotateCcw" : "CheckCheck", 15)} ${ui(selecting ? "Cancel selection" : "Select")}</button>` : ""}</div>${
       page === "Follow-ups"
         ? ts
             .map(
               (t) =>
-                `<article class="followcard"><div class="line"><strong>${esc(t.title)}</strong><button data-edit="${esc(t.id)}">Edit</button></div><p>${icon("UserRound", 17)} ${esc(t.contact || "No contact")} · ${esc(t.contactType || "Unspecified")}</p><p>${icon("Clock3", 17)} Last contact: ${esc(t.lastFollow || "Not recorded")} · Next: ${esc(t.nextFollow || "Not scheduled")}</p>${t.lastFollow ? `<p>Days since contact: ${Math.max(0, Math.round((Date.parse(today()) - Date.parse(t.lastFollow)) / 86400000))}</p>` : ""}${t.nextFollow && t.nextFollow <= today() ? '<p class="notice">Follow-up due</p>' : ""}<button data-follow="${esc(t.id)}">Record follow-up</button><details><summary>History (${t.followHistory?.length || 0})</summary>${(t.followHistory || []).map((h) => `<p>${esc(h.at)} — ${esc(h.note)}</p>`).join("")}</details></article>`,
+                `<article class="followcard"><div class="line"><strong>${esc(t.title)}</strong><button data-edit="${esc(t.id)}">${ui("Edit")}</button></div><p>${icon("UserRound", 17)} ${esc(t.contact || ui("No contact"))} · ${esc(ui(t.contactType || "Unspecified"))}</p><p>${icon("Clock3", 17)} ${tr("Last contact:", "上次联系：")} ${esc(t.lastFollow || ui("Not recorded"))} · ${tr("Next:", "下次跟进：")} ${esc(t.nextFollow || ui("Not scheduled"))}</p>${t.lastFollow ? `<p>${ui("Days since contact:")} ${Math.max(0, Math.round((Date.parse(today()) - Date.parse(t.lastFollow)) / 86400000))}</p>` : ""}${t.nextFollow && t.nextFollow <= today() ? `<p class="notice">${ui("Follow-up due")}</p>` : ""}<button data-follow="${esc(t.id)}">${ui("Record follow-up")}</button><details><summary>${tr("History (", "跟进历史 (")}${t.followHistory?.length || 0})</summary>${(t.followHistory || []).map((h) => `<p>${esc(h.at)} — ${esc(h.note)}</p>`).join("")}</details></article>`,
             )
-            .join("") || "<p>No matching follow-ups.</p>"
+            .join("") || `<p>${ui("No matching follow-ups.")}</p>`
         : viewMode === "board"
           ? `<div class="board">${statuses
               .map(
                 (st) =>
-                  `<section><h3><b class="state-tag s${statuses.indexOf(st)}">${st}</b> ${ts.filter((t) => t.status === st).length}</h3>${ts
+                  `<section><h3><b class="state-tag s${statuses.indexOf(st)}">${ui(st)}</b> ${ts.filter((t) => t.status === st).length}</h3>${ts
                     .filter((t) => t.status === st)
                     .map(
                       (t) =>
-                        `<article class="boardcard"><button data-edit="${esc(t.id)}">${esc(t.title)}</button><select data-move="${esc(t.id)}" aria-label="Change status">${statuses.map((x) => `<option ${x === st ? "selected" : ""}>${x}</option>`).join("")}</select></article>`,
+                        `<article class="boardcard"><button data-edit="${esc(t.id)}">${esc(t.title)}</button><select data-move="${esc(t.id)}" aria-label="${ui("Change status")}">${statuses.map((x) => `<option value="${x}" ${x === st ? "selected" : ""}>${ui(x)}</option>`).join("")}</select></article>`,
                     )
                     .join("")}</section>`,
               )
@@ -357,10 +436,10 @@ function render() {
         : calendarMode === "week"
           ? Array.from({ length: 7 }, (_, i) => shift(week, i))
           : [month];
-    body = `<section class="panel"><div class="toolbar">${["month", "week", "day"].map((x, i) => `<button data-cal="${x}" class="${calendarMode === x ? "primary" : ""}">${icon(["Calendar", "CalendarRange", "CalendarCheck"][i], 16)} ${x}</button>`).join("")}<button id="calToday">Today</button>${calendarMode === "day" ? `<button class="primary" data-plan="${date(month)}">${icon("CalendarPlus", 17)} Add task</button>` : ""}</div><div class="line"><button aria-label="Previous period" data-month="-1">${icon("ChevronLeft")}</button><h2>${month.toLocaleDateString("en", calendarMode === "month" ? { month: "long", year: "numeric" } : { dateStyle: "medium" })}</h2><button aria-label="Next period" data-month="1">${icon("ChevronRight")}</button></div><div class="${calendarMode === "day" ? "daylist" : "calendar"}">${calendarMode === "day" ? "" : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => `<small>${x}</small>`).join("")}${calendarMode === "month" ? "<div></div>".repeat((first.getDay() + 6) % 7) : ""}${days
+    body = `<section class="panel"><div class="toolbar">${["month", "week", "day"].map((x, i) => `<button data-cal="${x}" class="${calendarMode === x ? "primary" : ""}">${icon(["Calendar", "CalendarRange", "CalendarCheck"][i], 16)} ${ui(x)}</button>`).join("")}<button id="calToday">${ui("Today")}</button>${calendarMode === "day" ? `<button class="primary" data-plan="${date(month)}">${icon("CalendarPlus", 17)} ${ui("Add task")}</button>` : ""}</div><div class="line"><button aria-label="${ui("Previous period")}" data-month="-1">${icon("ChevronLeft")}</button><h2>${month.toLocaleDateString(state.lang === "cn" ? "zh-CN" : "en", calendarMode === "month" ? { month: "long", year: "numeric" } : { dateStyle: "medium" })}</h2><button aria-label="${ui("Next period")}" data-month="1">${icon("ChevronRight")}</button></div><div class="${calendarMode === "day" ? "daylist" : "calendar"}">${calendarMode === "day" ? "" : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => `<small>${ui(x)}</small>`).join("")}${calendarMode === "month" ? `<div></div>`.repeat((first.getDay() + 6) % 7) : ""}${days
       .map((x) => {
         const d = date(x);
-        return `<div class="day ${d === today() ? "today" : ""} ${workday(x) ? "" : "restday"}" data-drop-date="${d}">${calendarMode === "day" ? "" : `<button class="day-number" data-agenda="${d}" aria-label="Open ${d}" ${d === today() ? 'aria-current="date"' : ""}>${x.getDate()}</button>`}${holiday(d) ? `<small class="holiday">${holiday(d)}</small>` : ""}${visible
+        return `<div class="day ${d === today() ? "today" : ""} ${workday(x) ? "" : "restday"}" data-drop-date="${d}">${calendarMode === "day" ? "" : `<button class="day-number" data-agenda="${d}" aria-label="${ui("Open")} ${d}" ${d === today() ? 'aria-current="date"' : ""}>${x.getDate()}</button>`}${holiday(d) ? `<small class="holiday">${ui(holiday(d))}</small>` : ""}${visible
           .filter((t) => t.date === d || t.due === d || t.nextFollow === d)
           .map(
             (t) =>
@@ -370,15 +449,15 @@ function render() {
           .filter((e) => e.day === d)
           .map(
             (e) =>
-              `<button class="calendar-task event" data-entry="${esc(e.id)}">${esc(e.kind)} · ${esc(e.title)}</button>`,
+              `<button class="calendar-task event" data-entry="${esc(e.id)}">${esc(ui(e.kind))} · ${esc(e.title)}</button>`,
           )
           .join("")}</div>`;
       })
       .join(
         "",
-      )}</div><p class="muted"><span class="legend">Planned</span><span class="legend deadline">Deadline</span><span class="legend follow-date">Follow-up</span><span class="legend event">Records</span></p><p class="muted hint">Tap a date to open its agenda. Drag tasks to reschedule. Fixed-date KL holidays only.</p></section>`;
+      )}</div><p class="muted"><span class="legend">${ui("Planned")}</span><span class="legend deadline">${ui("Deadline")}</span><span class="legend follow-date">${ui("Follow-up")}</span><span class="legend event">${ui("Records")}</span></p><p class="muted hint">${ui("Tap a date to open its agenda. Drag tasks to reschedule. Fixed-date KL holidays only.")}</p></section>`;
   } else if (page === "Projects") {
-    body = `<div class="collection-head"><strong>${icon("Projects")} ${state.projects.length} ${tr("projects", "个项目")}</strong><button class="primary" id="newProject">${icon("Plus", 18)} ${tr("New project", "新增项目")}</button></div>${!state.projects.length ? blank("FolderOpen", "Organize tasks into your first project") : ""}<div class="collections">${state.projects
+    body = `<div class="collection-head"><strong>${icon("Projects")} ${state.projects.length} ${tr("projects", "个项目")}</strong><button class="primary" id="newProject">${icon("Plus", 18)} ${tr("New project", "新建项目")}</button></div>${!state.projects.length ? blank("FolderOpen", "Organize tasks into your first project") : ""}<div class="collections">${state.projects
       .map((p) => {
         const ts = visible.filter(
             (t) => t.project === p.id && t.status !== "Cancelled",
@@ -386,16 +465,16 @@ function render() {
           n = ts.filter((t) => t.status === "Completed").length;
         const progress = ts.length ? Math.round((n / ts.length) * 100) : 0;
         return `<section class="panel project-tile"><div class="line"><h2>${badge("FolderOpen")}${esc(p.name)}</h2><strong class="ring" style="--pct:${progress}%">${progress}%</strong></div>
-        <p class="meta"><span>${icon("CheckCheck", 16)} ${n}/${ts.length} tasks</span><span>${icon("Clock3", 16)} ${ts.filter((t) => active(t) && t.due && t.due < today()).length} overdue</span><span>${icon("TriangleAlert", 16)} ${p.risks?.filter((r) => !r.resolved).length || 0} risks</span></p>
-        <button data-project-detail="${esc(p.id)}">Project details ${icon("ArrowUpRight", 16)}</button>
-        ${ts.length ? `<details><summary>Tasks (${ts.length})</summary>${rows(ts)}</details>` : ""}</section>`;
+        <p class="meta"><span>${icon("CheckCheck", 16)} ${n}/${ts.length} ${ui("tasks")}</span><span>${icon("Clock3", 16)} ${ts.filter((t) => active(t) && t.due && t.due < today()).length} ${ui("overdue")}</span><span>${icon("TriangleAlert", 16)} ${p.risks?.filter((r) => !r.resolved).length || 0} ${ui("risks")}</span></p>
+        <button data-project-detail="${esc(p.id)}">${ui("Project details")} ${icon("ArrowUpRight", 16)}</button>
+        ${ts.length ? `<details><summary>${tr("Tasks (", "任务 (")}${ts.length})</summary>${rows(ts)}</details>` : ""}</section>`;
       })
       .join("")}</div>`;
   } else if (page === "Project detail") {
     const p = state.projects.find((x) => x.id === projectDetail);
     body = p
-      ? `<section class="panel"><button data-page="Projects">← Projects</button><h2>${esc(p.name)}</h2><button id="editProject">Edit project</button><p>${esc(p.description)}</p><p>${esc(p.start || "No start")} — ${esc(p.due || "No deadline")}</p><h3>Modules</h3>${(p.modules || []).map((m) => `<p>${esc(m)}</p>${rows(visible.filter((t) => t.project === p.id && t.module === m))}`).join("")}<h3>Milestones</h3>${(p.milestones || []).map((m, i) => `<label class="checkline"><input type="checkbox" data-milestone="${i}" ${m.done ? "checked" : ""}>${esc(m.title)} · ${esc(m.due)}</label>`).join("")}<button id="addMilestone">+ Milestone</button>${riskPanel(p)}<h3>All project tasks</h3>${rows(visible.filter((t) => t.project === p.id))}</section>`
-      : "Project not found";
+      ? `<section class="panel"><button data-page="Projects">${ui("← Projects")}</button><h2>${esc(p.name)}</h2><button id="editProject">${ui("Edit project")}</button><p>${esc(p.description)}</p><p>${esc(p.start || ui("No start"))} — ${esc(p.due || ui("No deadline"))}</p><h3>${ui("Modules")}</h3>${(p.modules || []).map((m) => `<p>${esc(m)}</p>${rows(visible.filter((t) => t.project === p.id && t.module === m))}`).join("")}<h3>${ui("Milestones")}</h3>${(p.milestones || []).map((m, i) => `<label class="checkline"><input type="checkbox" data-milestone="${i}" ${m.done ? "checked" : ""}>${esc(m.title)} · ${esc(m.due)}</label>`).join("")}<button id="addMilestone">${ui("+ Milestone")}</button>${riskPanel(p)}<h3>${ui("All project tasks")}</h3>${rows(visible.filter((t) => t.project === p.id))}</section>`
+      : ui("Project not found");
   } else if (page === "Search") {
     body = globalSearch();
   } else if (page === "Timeline") {
@@ -410,27 +489,27 @@ function render() {
         )
         .map(
           (t) =>
-            `<div class="task"><span>${esc(t.title)}</span><button data-restore="${esc(t.id)}">Restore</button></div>`,
+            `<div class="task"><span>${esc(t.title)}</span><button data-restore="${esc(t.id)}">${ui("Restore")}</button></div>`,
         )
-        .join("") || '<p class="muted">Nothing here yet.</p>'
+        .join("") || `<p class="muted">${ui("Nothing here yet.")}</p>`
     }</section>`;
   } else if (page === "Notifications") {
     body = reminderPanel();
   } else if (page === "Settings") {
-    body = `<section class="panel form"><h2>${icon("Flower2")} Appearance</h2><label>Language / 语言<select id="lang"><option value="en" ${state.lang === "en" ? "selected" : ""}>English</option><option value="cn" ${state.lang === "cn" ? "selected" : ""}>简体中文</option></select></label><label><span>Dark appearance <input id="dark" type="checkbox" ${state.dark ? "checked" : ""}></span></label><label>Accent theme<select id="theme">${["mixed", "lavender", "mint", "peach", "sky"].map((x) => `<option ${x === (state.theme || "mixed") ? "selected" : ""}>${x}</option>`).join("")}</select></label><h2>${icon("Calendar")} Work schedule</h2><p>Holiday region: Kuala Lumpur · fixed-date holidays only</p><label class="checkline"><input id="rollover" type="checkbox" ${state.rollover ? "checked" : ""}> Automatically move overdue planned tasks to next workday</label><div class="toolbar">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((x, i) => `<label class="checkline"><input type="checkbox" data-workday="${i}" ${(state.workdays || [1, 2, 3, 4, 5]).includes(i) ? "checked" : ""}>${x}</label>`).join("")}</div>${advancedSettings()}<p>Changes are stored locally first.</p><button id="export">Export local JSON backup</button><label>Restore backup<input type="file" id="import" accept="application/json"></label></section>`;
+    body = `<section class="panel form"><h2>${icon("Flower2")} ${ui("Appearance")}</h2><label>${tr("Language", "语言")}<select id="lang"><option value="en" ${state.lang === "en" ? "selected" : ""}>${ui("English")}</option><option value="cn" ${state.lang === "cn" ? "selected" : ""}>简体中文</option></select></label><label><span>${ui("Dark appearance")} <input id="dark" type="checkbox" ${state.dark ? "checked" : ""}></span></label><label>${ui("Accent theme")}<select id="theme">${["mixed", "lavender", "mint", "peach", "sky"].map((x) => `<option value="${x}" ${x === (state.theme || "mixed") ? "selected" : ""}>${ui(x)}</option>`).join("")}</select></label><h2>${icon("Calendar")} ${ui("Work schedule")}</h2><p>${ui("Holiday region: Kuala Lumpur · fixed-date holidays only")}</p><label class="checkline"><input id="rollover" type="checkbox" ${state.rollover ? "checked" : ""}> ${ui("Automatically move overdue planned tasks to next workday")}</label><div class="toolbar">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((x, i) => `<label class="checkline"><input type="checkbox" data-workday="${i}" ${(state.workdays || [1, 2, 3, 4, 5]).includes(i) ? "checked" : ""}>${ui(x)}</label>`).join("")}</div>${advancedSettings()}<p>${ui("Changes are stored locally first.")}</p><button id="export">${ui("Export local JSON backup")}</button>${filePicker(false)}</section>`;
   } else if (
     ["Meetings", "Notes", "Glossary", "Reports", "AI Assistant"].includes(page)
   ) {
     body = workspace(page);
   } else if (page === "Analytics") {
-    body = `<div class="cards metrics"><div class="tile">Total<strong>${visible.length}</strong></div><div class="tile">Overdue<strong>${pending.filter((t) => t.due && t.due < today()).length}</strong></div><div class="tile">Follow-ups due<strong>${pending.filter((t) => t.nextFollow && t.nextFollow <= today()).length}</strong></div><div class="tile">Completed<strong>${completed.length}</strong></div></div><section class="panel"><h2>Last 28 days</h2><div class="heatmap">${Array.from(
+    body = `<div class="cards metrics"><div class="tile">${ui("Total")}<strong>${visible.length}</strong></div><div class="tile">${ui("Overdue")}<strong>${pending.filter((t) => t.due && t.due < today()).length}</strong></div><div class="tile">${ui("Follow-ups due")}<strong>${pending.filter((t) => t.nextFollow && t.nextFollow <= today()).length}</strong></div><div class="tile">${ui("Completed")}<strong>${completed.length}</strong></div></div><section class="panel"><h2>${ui("Last 28 days")}</h2><div class="heatmap">${Array.from(
       { length: 28 },
       (_, i) => {
         const d = date(shift(new Date(), i - 27)),
           n = state.tasks.filter((t) => !t.deleted && t.completed === d).length;
         return `<span title="${d}: ${n}" style="--intensity:${Math.min(1, n / 5)}">${n}</span>`;
       },
-    ).join("")}</div><h2>Project completion</h2>${state.projects
+    ).join("")}</div><h2>${ui("Project completion")}</h2>${state.projects
       .map((p) => {
         const ts = state.tasks.filter(
             (t) => !t.deleted && t.project === p.id && t.status !== "Cancelled",
@@ -440,9 +519,9 @@ function render() {
       })
       .join("")}</section>`;
   } else {
-    body = `<section class="panel"><h2>${esc(page)}</h2><p class="notice">Planned module — not implemented in v0.9.0.</p></section>`;
+    body = `<section class="panel"><h2>${esc(page)}</h2><p class="notice">${ui("Planned module — not implemented in v0.9.0.")}</p></section>`;
   }
-  app.innerHTML = `<aside><div class="brand">${icon("Flower2", 31)}myWork</div><p class="muted">Personal workspace</p>${[
+  app.innerHTML = `<aside><div class="brand">${icon("Flower2", 31)}myWork</div><p class="muted">${ui("Personal workspace")}</p>${[
     ...nav.slice(0, 4),
     ...extra,
   ]
@@ -453,7 +532,7 @@ function render() {
     )
     .join(
       "",
-    )}<small>v1.0.0</small></aside><main data-screen="${esc(page)}"><div class="top"><div><small>myWork / ${tr(page, labels[page] || page)}</small><h1>${page === "Home" ? "" : badge(page)}${page === "Home" ? tr("My day", "我的一天") : tr(page, labels[page] || page)}</h1></div><button data-page="Notifications" aria-label="Notifications">${icon("Notifications")} ${reminders().length}</button><button data-page="Search" aria-label="Global search">${icon("Search")} ${tr("Search", "搜索")}</button><button class="primary" id="add">${icon("Plus")} ${tr("New task", "新增任务")}</button></div>${storageError ? '<p class="notice">Storage failed. Export a backup before closing.</p>' : ""}<div class="connection"><span>${icon("Cloud", 16)} ${tr("Local first", "本地优先")}</span><small id="connectionStatus">${esc(cloudMessage)}</small></div>${body}</main><nav class="bottom">${nav
+    )}<small>v1.0.0</small></aside><main data-screen="${esc(page)}"><div class="top"><div><small>myWork / ${tr(page, labels[page] || page)}</small><h1>${page === "Home" ? "" : badge(page)}${page === "Home" ? tr("My day", "我的一天") : tr(page, labels[page] || page)}</h1></div><button data-page="Notifications" aria-label="${ui("Notifications")}">${icon("Notifications")} ${reminders().length}</button><button data-page="Search" aria-label="${ui("Global search")}">${icon("Search")} ${tr("Search", "搜索")}</button><button class="primary" id="add">${icon("Plus")} ${tr("New task", "新建任务")}</button></div>${storageError ? `<p class="notice">${ui("Storage failed. Export a backup before closing.")}</p>` : ""}<div class="connection"><span>${icon("Cloud", 16)} ${tr("Local first", "本地优先")}</span><small id="connectionStatus">${esc(connectionText(cloudMessage))}</small></div>${body}</main><nav class="bottom">${nav
     .filter((x) => !state.hiddenNav?.includes(x))
     .map(
       (x) =>
@@ -464,12 +543,12 @@ function render() {
 }
 function modal(task?: Task) {
   const d = document.querySelector<HTMLDialogElement>("#modal")!;
-  d.innerHTML = `<form class="form" id="taskForm"><h2>${icon("Tasks")} ${task ? "Edit task" : "New task"}</h2><label>Title<input name="title" required maxlength="250" value="${esc(task?.title)}"></label><label>Description<textarea name="description" rows="3">${esc(task?.description)}</textarea></label><div class="field-grid"><label>Start date<input type="date" name="start" value="${esc(task?.start)}"></label><label>Due date<input type="date" name="due" value="${esc(task?.due)}"></label></div><label>Planned date<input name="date" type="date" value="${esc(task?.date ?? today())}"></label><label>Time<input type="time" name="time" value="${esc(task?.time)}"></label><label>Status<select name="status">${statuses.map((s) => `<option ${s === (task?.status || "To Do") ? "selected" : ""}>${s}</option>`).join("")}</select></label><label>Project<select name="project"><option value="">None</option>${state.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === task?.project ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><label>Priority<select name="priority">${["Urgent", "High", "Medium", "Low"].map((s) => `<option ${s === (task?.priority || "Medium") ? "selected" : ""}>${s}</option>`).join("")}</select></label><details><summary>More task details</summary><label>Repeat<select name="repeat">${["None", "Daily", "Weekly", "Monthly"].map((x) => `<option ${x === (task?.repeat || "None") ? "selected" : ""}>${x}</option>`).join("")}</select></label><label>Collection<select name="bucket">${["", "Inbox", "Someday"].map((x) => `<option value="${x}" ${x === (task?.bucket || "") ? "selected" : ""}>${x || "Regular"}</option>`).join("")}</select></label><label>Project module<input name="module" value="${esc(task?.module)}" list="modules"><datalist id="modules">${state.projects
+  d.innerHTML = `<form class="form" id="taskForm"><h2>${icon("Tasks")} ${ui(task ? "Edit task" : "New task")}</h2><label>${ui("Title")}<input name="title" required maxlength="250" value="${esc(task?.title)}"></label><label>${ui("Description")}<textarea name="description" rows="3">${esc(task?.description)}</textarea></label><div class="field-grid"><label>${ui("Start date")}<input type="date" name="start" value="${esc(task?.start)}"></label><label>${ui("Due date")}<input type="date" name="due" value="${esc(task?.due)}"></label></div><label>${ui("Planned date")}<input name="date" type="date" value="${esc(task?.date ?? today())}"></label><label>${ui("Time")}<input type="time" name="time" value="${esc(task?.time)}"></label><label>${ui("Status")}<select name="status">${statuses.map((s) => `<option value="${s}" ${s === (task?.status || "To Do") ? "selected" : ""}>${ui(s)}</option>`).join("")}</select></label><label>${ui("Project")}<select name="project"><option value="">${ui("None")}</option>${state.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === task?.project ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><label>${ui("Priority")}<select name="priority">${["Urgent", "High", "Medium", "Low"].map((s) => `<option value="${s}" ${s === (task?.priority || "Medium") ? "selected" : ""}>${ui(s)}</option>`).join("")}</select></label><details><summary>${ui("More task details")}</summary><label>${ui("Repeat")}<select name="repeat">${["None", "Daily", "Weekly", "Monthly"].map((x) => `<option value="${x}" ${x === (task?.repeat || "None") ? "selected" : ""}>${ui(x)}</option>`).join("")}</select></label><label>${ui("Collection")}<select name="bucket">${["", "Inbox", "Someday"].map((x) => `<option value="${x}" ${x === (task?.bucket || "") ? "selected" : ""}>${ui(x || "Regular")}</option>`).join("")}</select></label><label>${ui("Project module")}<input name="module" value="${esc(task?.module)}" list="modules"><datalist id="modules">${state.projects
     .flatMap((p) => p.modules || [])
     .map((m) => `<option value="${esc(m)}">`)
     .join(
       "",
-    )}</datalist></label><label class="checkline"><input type="checkbox" name="focus" ${task?.focus === today() ? "checked" : ""}> Today's Top 3</label><label>Tags (comma separated)<input name="tags" value="${esc(task?.tags)}"></label><label>Contact<input name="contact" value="${esc(task?.contact)}"></label><label>Contact type<select name="contactType">${["Client", "Manager", "Colleague", "Other department"].map((x) => `<option ${task?.contactType === x ? "selected" : ""}>${x}</option>`).join("")}</select></label><label>Last contact<input type="date" name="lastFollow" value="${esc(task?.lastFollow)}"></label><label>Promised delivery<input type="date" name="promised" value="${esc(task?.promised)}"></label><label>Next follow-up<input type="date" name="nextFollow" value="${esc(task?.nextFollow)}"></label><label>Checklist (one item per line)<textarea name="checklist" rows="3">${esc(task?.checklist?.map((x) => x.text).join("\n"))}</textarea></label></details>${task?.checklist?.length ? `<fieldset><legend>Checklist progress</legend>${task.checklist.map((x, i) => `<label class="checkline"><input type="checkbox" name="check${i}" ${x.done ? "checked" : ""}>${esc(x.text)}</label>`).join("")}</fieldset>` : ""}<label><span><input type="checkbox" name="private" ${task?.private ? "checked" : ""}> Confidential · local only</span></label><div class="form-actions">${task ? '<button type="button" class="danger" id="delete">Delete</button><button type="button" id="archive">Archive</button><button type="button" id="duplicate">Duplicate</button>' : ""}<span class="spacer"></span><button type="button" id="cancel">Cancel</button><button class="primary">Save</button></div></form>`;
+    )}</datalist></label><label class="checkline"><input type="checkbox" name="focus" ${task?.focus === today() ? "checked" : ""}> ${ui("Today's Top 3")}</label><label>${ui("Tags (comma separated)")}<input name="tags" value="${esc(task?.tags)}"></label><label>${ui("Contact")}<input name="contact" value="${esc(task?.contact)}"></label><label>${ui("Contact type")}<select name="contactType">${["Client", "Manager", "Colleague", "Other department"].map((x) => `<option value="${x}" ${task?.contactType === x ? "selected" : ""}>${ui(x)}</option>`).join("")}</select></label><label>${ui("Last contact")}<input type="date" name="lastFollow" value="${esc(task?.lastFollow)}"></label><label>${ui("Promised delivery")}<input type="date" name="promised" value="${esc(task?.promised)}"></label><label>${ui("Next follow-up")}<input type="date" name="nextFollow" value="${esc(task?.nextFollow)}"></label><label>${ui("Checklist (one item per line)")}<textarea name="checklist" rows="3">${esc(task?.checklist?.map((x) => x.text).join("\n"))}</textarea></label></details>${task?.checklist?.length ? `<fieldset><legend>${ui("Checklist progress")}</legend>${task.checklist.map((x, i) => `<label class="checkline"><input type="checkbox" name="check${i}" ${x.done ? "checked" : ""}>${esc(x.text)}</label>`).join("")}</fieldset>` : ""}<label><span><input type="checkbox" name="private" ${task?.private ? "checked" : ""}> ${ui("Confidential · local only")}</span></label><div class="form-actions">${task ? `<button type="button" class="danger" id="delete">${ui("Delete")}</button><button type="button" id="archive">${ui("Archive")}</button><button type="button" id="duplicate">${ui("Duplicate")}</button>` : ""}<span class="spacer"></span><button type="button" id="cancel">${ui("Cancel")}</button><button class="primary">${ui("Save")}</button></div></form>`;
   d.showModal();
   d.querySelector("#cancel")!.addEventListener("click", () => d.close());
   d.querySelector("#delete")?.addEventListener("click", () => {
@@ -484,7 +563,7 @@ function modal(task?: Task) {
       const copy = structuredClone(task);
       Object.assign(copy, {
         id: crypto.randomUUID(),
-        title: task.title + " (copy)",
+        title: task.title + tr(" (copy)", "（副本）"),
         nextCreated: false,
         created: new Date().toISOString(),
         status: "To Do",
@@ -517,7 +596,7 @@ function modal(task?: Task) {
       due = String(f.get("due"));
     if (start && due && start > due) {
       const input = d.querySelector<HTMLInputElement>("[name=due]")!;
-      input.setCustomValidity("Due date must be on or after start date");
+      input.setCustomValidity(ui("Due date must be on or after start date"));
       input.reportValidity();
       input.oninput = () => input.setCustomValidity("");
       return;
@@ -658,7 +737,7 @@ app.addEventListener("click", (e) => {
     if (!p) return;
     const d = document.querySelector<HTMLDialogElement>("#modal")!;
     const milestone = b.id === "addMilestone";
-    d.innerHTML = `<form class="form"><h2>${milestone ? "New milestone" : "Edit project"}</h2><label>Name<input name="name" required value="${milestone ? "" : esc(p.name)}"></label>${milestone ? "" : `<label>Description<textarea name="description">${esc(p.description)}</textarea></label><label>Modules (one per line)<textarea name="modules">${esc((p.modules || []).join("\n"))}</textarea></label><label>Start<input type="date" name="start" value="${esc(p.start)}"></label>`}<label>Due<input type="date" name="due" value="${milestone ? "" : esc(p.due)}"></label><div class="form-actions"><button type="button" id="closeProject">Cancel</button><button class="primary">Save</button></div></form>`;
+    d.innerHTML = `<form class="form"><h2>${ui(milestone ? "New milestone" : "Edit project")}</h2><label>${ui("Name")}<input name="name" required value="${milestone ? "" : esc(p.name)}"></label>${milestone ? "" : `<label>${ui("Description")}<textarea name="description">${esc(p.description)}</textarea></label><label>${ui("Modules (one per line)")}<textarea name="modules">${esc((p.modules || []).join("\n"))}</textarea></label><label>${ui("Start")}<input type="date" name="start" value="${esc(p.start)}"></label>`}<label>${ui("Due")}<input type="date" name="due" value="${milestone ? "" : esc(p.due)}"></label><div class="form-actions"><button type="button" id="closeProject">${ui("Cancel")}</button><button class="primary">${ui("Save")}</button></div></form>`;
     d.showModal();
     d.querySelector("#closeProject")!.addEventListener("click", () =>
       d.close(),
@@ -701,7 +780,7 @@ app.addEventListener("click", (e) => {
     const t = state.tasks.find((x) => x.id === b.dataset.follow);
     if (!t) return;
     const d = document.querySelector<HTMLDialogElement>("#modal")!;
-    d.innerHTML = `<form class="form"><h2>${icon("Follow-ups")} Record follow-up</h2><label>Contact date<input name="at" type="date" required value="${today()}"></label><label>Notes<textarea name="note" required></textarea></label><label>Next follow-up<input name="next" type="date" value="${esc(t.nextFollow)}"></label><div class="form-actions"><button type="button" id="closeFollow">Cancel</button><button class="primary">Save</button></div></form>`;
+    d.innerHTML = `<form class="form"><h2>${icon("Follow-ups")} ${ui("Record follow-up")}</h2><label>${ui("Contact date")}<input name="at" type="date" required value="${today()}"></label><label>${ui("Notes")}<textarea name="note" required></textarea></label><label>${ui("Next follow-up")}<input name="next" type="date" value="${esc(t.nextFollow)}"></label><div class="form-actions"><button type="button" id="closeFollow">${ui("Cancel")}</button><button class="primary">${ui("Save")}</button></div></form>`;
     d.showModal();
     d.querySelector("#closeFollow")!.addEventListener("click", () => d.close());
     d.querySelector("form")!.addEventListener("submit", (e) => {
@@ -751,8 +830,7 @@ app.addEventListener("click", (e) => {
     render();
   } else if (b.id === "newProject") {
     const d = document.querySelector<HTMLDialogElement>("#modal")!;
-    d.innerHTML =
-      '<form class="form"><h2>New project</h2><label>Project name<input name="name" required maxlength="100"></label><div class="form-actions"><button type="button" id="cancelProject">Cancel</button><button class="primary">Create</button></div></form>';
+    d.innerHTML = `<form class="form"><h2>${ui("New project")}</h2><label>${ui("Project name")}<input name="name" required maxlength="100"></label><div class="form-actions"><button type="button" id="cancelProject">${ui("Cancel")}</button><button class="primary">${ui("Create")}</button></div></form>`;
     d.showModal();
     d.querySelector("#cancelProject")!.addEventListener("click", () =>
       d.close(),
@@ -828,6 +906,8 @@ app.addEventListener("change", async (e) => {
     render();
   } else if (el.id === "lang") {
     state.lang = el.value as State["lang"];
+    state.reportLang = state.lang;
+    document.querySelector("#toast")?.remove();
     save();
   } else if (el.id === "dark") {
     state.dark = el.checked;
@@ -854,14 +934,16 @@ app.addEventListener("change", async (e) => {
       )
         throw Error();
       if (
-        confirm("Replace current local data with this backup? Sync will pause.")
+        confirm(
+          ui("Replace current local data with this backup? Sync will pause."),
+        )
       ) {
         localStorage.removeItem(autoKey);
         state = x;
         save();
       }
     } catch {
-      alert("Invalid backup file");
+      alert(ui("Invalid backup file"));
     }
   }
 });
@@ -969,7 +1051,7 @@ function automate() {
 }
 function simpleDialog(title: string, label: string, fn: (v: string) => void) {
   const d = document.querySelector<HTMLDialogElement>("#modal")!;
-  d.innerHTML = `<form class="form"><h2>${esc(title)}</h2><label>${esc(label)}<input name="value" required></label><div class="form-actions"><button type="button" id="simpleCancel">Cancel</button><button class="primary">Save</button></div></form>`;
+  d.innerHTML = `<form class="form"><h2>${esc(ui(title))}</h2><label>${esc(ui(label))}<input name="value" required></label><div class="form-actions"><button type="button" id="simpleCancel">${ui("Cancel")}</button><button class="primary">${ui("Save")}</button></div></form>`;
   d.showModal();
   d.querySelector("#simpleCancel")!.addEventListener("click", () => d.close());
   d.querySelector("form")!.addEventListener("submit", (e) => {
@@ -980,17 +1062,23 @@ function simpleDialog(title: string, label: string, fn: (v: string) => void) {
     if (v) fn(v);
   });
 }
-function report() {
+function report(lang = state.lang) {
   const start =
     reportPeriod === "day"
       ? today()
       : date(shift(new Date(), -((new Date().getDay() + 6) % 7)));
   const ts = state.tasks.filter((t) => !t.deleted && !t.private);
   return [
-    reportPeriod === "day" ? "Daily report" : "Weekly report",
-    `Period: ${start} — ${today()}`,
+    reportPeriod === "day"
+      ? lang === "cn"
+        ? "日报"
+        : "Daily report"
+      : lang === "cn"
+        ? "周报"
+        : "Weekly report",
+    `${lang === "cn" ? "日期范围：" : "Period: "}${start} — ${today()}`,
     "",
-    "Completed:",
+    lang === "cn" ? "已完成：" : "Completed:",
     ...ts
       .filter(
         (t) =>
@@ -1001,12 +1089,12 @@ function report() {
       )
       .map((t) => "- " + t.title),
     "",
-    "In progress:",
+    lang === "cn" ? "进行中：" : "In progress:",
     ...ts
       .filter((t) => !t.archived && t.status === "In Progress")
       .map((t) => "- " + t.title),
     "",
-    "Waiting / pending:",
+    lang === "cn" ? "等待确认：" : "Waiting / pending:",
     ...ts
       .filter(
         (t) =>
@@ -1014,14 +1102,14 @@ function report() {
       )
       .map((t) => "- " + t.title),
     "",
-    "Follow-ups due:",
+    lang === "cn" ? "到期跟进：" : "Follow-ups due:",
     ...ts
       .filter(
         (t) =>
           active(t) && !t.archived && t.nextFollow && t.nextFollow <= today(),
       )
       .map((t) => "- " + t.title + " · " + t.nextFollow),
-    "Meetings and notes:",
+    lang === "cn" ? "会议和笔记：" : "Meetings and notes:",
     ...(state.entries || [])
       .filter(
         (x) =>
@@ -1031,19 +1119,19 @@ function report() {
           x.kind !== "Glossary",
       )
       .map((x) => "- " + x.title),
-    "Next steps:",
+    lang === "cn" ? "下一步：" : "Next steps:",
     ...ts
       .filter((t) => !t.archived && t.status === "To Do")
       .map((t) => "- " + t.title),
   ].join("\n");
 }
 function blank(name: string, title: string) {
-  return `<div class="blank">${badge(name)}<strong>${esc(title)}</strong></div>`;
+  return `<div class="blank">${badge(name)}<strong>${esc(ui(title))}</strong></div>`;
 }
 function workspace(kind: string) {
   if (kind === "Reports" || kind === "AI Assistant") {
     const content = kind === "Reports" ? formattedReport() : aiPrompt();
-    return `<section class="panel form"><div class="toolbar"><button aria-pressed="${reportPeriod === "day"}" data-period="day">${icon("CalendarCheck", 17)} Daily</button><button aria-pressed="${reportPeriod === "week"}" data-period="week">${icon("CalendarRange", 17)} Weekly</button></div>${kind === "Reports" ? `<label>Report language<select id="reportLang"><option value="en">English</option><option value="cn" ${state.reportLang === "cn" ? "selected" : ""}>中文</option></select></label>` : ""}<p class="muted">Confidential tasks excluded. ${kind === "AI Assistant" ? "Free prompt mode — no API call." : "Review before sharing."}</p><textarea id="reportText" rows="16">${esc(content)}</textarea><button id="copyReport" class="primary">Copy text</button>${kind === "AI Assistant" ? '<a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a>' : ""}</section>`;
+    return `<section class="panel form"><div class="toolbar"><button aria-pressed="${reportPeriod === "day"}" data-period="day">${icon("CalendarCheck", 17)} ${tr("Daily", "日报")}</button><button aria-pressed="${reportPeriod === "week"}" data-period="week">${icon("CalendarRange", 17)} ${tr("Weekly", "周报")}</button></div>${kind === "Reports" ? `<label>${ui("Report language")}<select id="reportLang"><option value="en">${ui("English")}</option><option value="cn" ${(state.reportLang || state.lang) === "cn" ? "selected" : ""}>中文</option></select></label>` : ""}<p class="muted">${ui("Confidential tasks excluded.")} ${ui(kind === "AI Assistant" ? "Free prompt mode — no API call." : "Review before sharing.")}</p><textarea id="reportText" rows="16">${esc(content)}</textarea><button id="copyReport" class="primary">${ui("Copy text")}</button>${kind === "AI Assistant" ? `<a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">${ui("Open ChatGPT")}</a>` : ""}</section>`;
   }
   const entries = (state.entries || [])
     .filter(
@@ -1055,16 +1143,16 @@ function workspace(kind: string) {
           .includes(entryQuery.toLowerCase()),
     )
     .sort((a, b) => Number(b.favorite) - Number(a.favorite));
-  return `<section class="records"><div class="collection-head"><strong>${icon(page)} ${entries.length} ${tr(page, labels[page] || page)}</strong><button id="newEntry" class="primary">${icon("Plus", 17)} New ${kind === "Glossary" ? "term" : kind === "Meetings" ? "meeting" : "note"}</button></div><form id="entrySearch" class="searchbar"><input name="q" value="${esc(entryQuery)}" placeholder="Search titles and content" aria-label="Search records"><button>Search</button></form><div class="collections">${entries.map((x) => `<article class="panel record"><div class="line"><strong>${badge(x.kind)}${x.favorite ? icon("Star", 17) : ""}${esc(x.title)}</strong><button data-entry="${esc(x.id)}">Edit</button></div><small>${icon("Calendar", 15)} ${esc(x.day)} ${x.private ? "· 🔒 Local only" : ""} ${esc(state.projects.find((p) => p.id === x.project)?.name)}</small><p class="prewrap">${esc(x.extra)}</p><div class="prewrap">${x.kind === "Notes" ? markdown(x.body) : esc(x.body)}</div></article>`).join("") || blank(kind, entryQuery ? "No matching records" : "Your first record will appear here")}</div></section>`;
+  return `<section class="records"><div class="collection-head"><strong>${icon(page)} ${entries.length} ${tr(page, labels[page] || page)}</strong><button id="newEntry" class="primary">${icon("Plus", 17)} ${ui("New")} ${ui(kind === "Glossary" ? "term" : kind === "Meetings" ? "meeting" : "note")}</button></div><form id="entrySearch" class="searchbar"><input name="q" value="${esc(entryQuery)}" placeholder="${ui("Search titles and content")}" aria-label="${ui("Search records")}"><button>${ui("Search")}</button></form><div class="collections">${entries.map((x) => `<article class="panel record"><div class="line"><strong>${badge(x.kind)}${x.favorite ? icon("Star", 17) : ""}${esc(x.title)}</strong><button data-entry="${esc(x.id)}">${ui("Edit")}</button></div><small>${icon("Calendar", 15)} ${esc(x.day)} ${x.private ? tr("· 🔒 Local only", "· 🔒 仅本地") : ""} ${esc(state.projects.find((p) => p.id === x.project)?.name)}</small><p class="prewrap">${esc(x.extra)}</p><div class="prewrap">${x.kind === "Notes" ? markdown(x.body) : esc(x.body)}</div></article>`).join("") || blank(kind, entryQuery ? "No matching records" : "Your first record will appear here")}</div></section>`;
 }
 function entryModal(x?: Entry) {
   const d = document.querySelector<HTMLDialogElement>("#modal")!,
     kind = x?.kind || page;
-  d.innerHTML = `<form class="form"><h2>${icon(kind)} ${x ? "Edit" : "New"} ${esc(kind)}</h2><label>${kind === "Glossary" ? "Term" : "Title"}<input name="title" required value="${esc(x?.title)}"></label><label>${kind === "Meetings" ? "Participants" : kind === "Glossary" ? "Chinese / English equivalent" : "Category"}<input name="extra" value="${esc(x?.extra)}"></label><label>Date<input type="date" name="day" value="${esc(x?.day || today())}"></label><label>Project<select name="project"><option value="">None</option>${state.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === x?.project ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><label>${kind === "Meetings" ? "Agenda / minutes / decisions" : kind === "Glossary" ? "Definition" : "Markdown source"}<textarea name="body" rows="8">${esc(x?.body)}</textarea></label>${kind === "Meetings" ? '<label>New action items (one per line, assigned to me)<textarea name="actions"></textarea></label>' : ""}<label class="checkline"><input name="private" type="checkbox" ${x?.private ? "checked" : ""}> Confidential</label><label class="checkline"><input name="favorite" type="checkbox" ${x?.favorite ? "checked" : ""}> Favorite</label><div class="form-actions">${x ? '<button type="button" id="deleteEntry" class="danger">Delete</button>' : ""}<button type="button" id="cancelEntry">Cancel</button><button class="primary">Save</button></div></form>`;
+  d.innerHTML = `<form class="form"><h2>${icon(kind)} ${ui(x ? "Edit" : "New")} ${esc(ui(kind))}</h2><label>${ui(kind === "Glossary" ? "Term" : "Title")}<input name="title" required value="${esc(x?.title)}"></label><label>${ui(kind === "Meetings" ? "Participants" : kind === "Glossary" ? "Chinese / English equivalent" : "Category")}<input name="extra" value="${esc(x?.extra)}"></label><label>${ui("Date")}<input type="date" name="day" value="${esc(x?.day || today())}"></label><label>${ui("Project")}<select name="project"><option value="">${ui("None")}</option>${state.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === x?.project ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><label>${ui(kind === "Meetings" ? "Agenda / minutes / decisions" : kind === "Glossary" ? "Definition" : "Markdown source")}<textarea name="body" rows="8">${esc(x?.body)}</textarea></label>${kind === "Meetings" ? `<label>${ui("New action items (one per line, assigned to me)")}<textarea name="actions"></textarea></label>` : ""}<label class="checkline"><input name="private" type="checkbox" ${x?.private ? "checked" : ""}> ${ui("Confidential")}</label><label class="checkline"><input name="favorite" type="checkbox" ${x?.favorite ? "checked" : ""}> ${ui("Favorite")}</label><div class="form-actions">${x ? `<button type="button" id="deleteEntry" class="danger">${ui("Delete")}</button>` : ""}<button type="button" id="cancelEntry">${ui("Cancel")}</button><button class="primary">${ui("Save")}</button></div></form>`;
   d.showModal();
   d.querySelector("#cancelEntry")!.addEventListener("click", () => d.close());
   d.querySelector("#deleteEntry")?.addEventListener("click", () => {
-    if (confirm("Delete this record?")) {
+    if (confirm(ui("Delete this record?"))) {
       state.entries = state.entries?.filter((y) => y.id !== x?.id);
       save();
     }
@@ -1199,22 +1287,22 @@ app.addEventListener("drop", (e) => {
 function globalSearch() {
   const q = globalQuery.trim().toLowerCase(),
     match = (v: string) => !!q && v.toLowerCase().includes(q);
-  return `<section class="panel"><form id="globalSearch" class="searchbar"><input name="q" value="${esc(globalQuery)}" placeholder="Search tasks, projects, notes, meetings, terms"><button class="primary">Search</button></form><h3>Tasks</h3>${rows(state.tasks.filter((t) => !t.deleted && !t.archived && match([t.title, t.description, t.tags, t.contact].join(" "))))}<h3>Projects</h3>${
+  return `<section class="panel"><form id="globalSearch" class="searchbar"><input name="q" value="${esc(globalQuery)}" placeholder="${ui("Search tasks, projects, notes, meetings, terms")}"><button class="primary">${ui("Search")}</button></form><h3>${ui("Tasks")}</h3>${rows(state.tasks.filter((t) => !t.deleted && !t.archived && match([t.title, t.description, t.tags, t.contact].join(" "))))}<h3>${ui("Projects")}</h3>${
     state.projects
       .filter((p) => match(p.name + " " + (p.description || "")))
       .map(
         (p) =>
           `<p><button data-project-detail="${esc(p.id)}">${esc(p.name)}</button></p>`,
       )
-      .join("") || '<p class="muted">No matches</p>'
-  }<h3>Knowledge</h3>${
+      .join("") || `<p class="muted">${ui("No matches")}</p>`
+  }<h3>${ui("Knowledge")}</h3>${
     (state.entries || [])
       .filter((x) => match([x.title, x.extra, x.body].join(" ")))
       .map(
         (x) =>
-          `<p><button data-entry="${esc(x.id)}">${esc(x.title)}</button> · ${esc(x.kind)}</p>`,
+          `<p><button data-entry="${esc(x.id)}">${esc(x.title)}</button> · ${esc(ui(x.kind))}</p>`,
       )
-      .join("") || '<p class="muted">No matches</p>'
+      .join("") || `<p class="muted">${ui("No matches")}</p>`
   }</section>`;
 }
 function timeline() {
@@ -1225,10 +1313,10 @@ function timeline() {
         b.start || b.date || b.due || "",
       ),
     );
-  return `<section class="panel"><h2>Task timeline</h2>${ts.map((t) => `<article class="timeline-item"><small>${esc(t.start || t.date || t.due)} → ${esc(t.due || t.date || t.start)}</small><div class="line"><strong>${esc(t.title)}</strong><button data-edit="${esc(t.id)}">Edit</button></div><small>${esc(t.status)}</small></article>`).join("") || "<p>No scheduled tasks.</p>"}</section>`;
+  return `<section class="panel"><h2>${ui("Task timeline")}</h2>${ts.map((t) => `<article class="timeline-item"><small>${esc(t.start || t.date || t.due)} → ${esc(t.due || t.date || t.start)}</small><div class="line"><strong>${esc(t.title)}</strong><button data-edit="${esc(t.id)}">${ui("Edit")}</button></div><small>${esc(ui(t.status))}</small></article>`).join("") || `<p>${ui("No scheduled tasks.")}</p>`}</section>`;
 }
 function riskPanel(p: Project) {
-  return `<h3>Risks & issues</h3>${(p.risks || []).map((r, i) => `<div class="line"><label class="checkline"><input type="checkbox" data-risk="${i}" ${r.resolved ? "checked" : ""}>${esc(r.title)}</label><button data-risk-delete="${i}" aria-label="Delete risk">×</button></div>`).join("")}<button id="addRisk">+ Risk / issue</button>`;
+  return `<h3>${ui("Risks & issues")}</h3>${(p.risks || []).map((r, i) => `<div class="line"><label class="checkline"><input type="checkbox" data-risk="${i}" ${r.resolved ? "checked" : ""}>${esc(r.title)}</label><button data-risk-delete="${i}" aria-label="${ui("Delete risk")}">×</button></div>`).join("")}<button id="addRisk">${ui("+ Risk / issue")}</button>`;
 }
 function markdown(s: string) {
   return esc(s)
@@ -1237,34 +1325,22 @@ function markdown(s: string) {
       const m = l.match(/^(#{1,3}) (.*)$/);
       return m
         ? `<h${m[1].length + 2}>${m[2]}</h${m[1].length + 2}>`
-        : `<div>${l.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/^[-*] /, "• ") || "&nbsp;"}</div>`;
+        : `<div>${l.replace(/\*\*(.+?)\*\*/g, `<strong>$1</strong>`).replace(/^[-*] /, "• ") || "&nbsp;"}</div>`;
     })
     .join("");
 }
 function formattedReport() {
-  let r = report();
-  if (state.reportLang === "cn") {
-    const map: Record<string, string> = {
-      "Daily report": "日报",
-      "Weekly report": "周报",
-      "Completed:": "已完成：",
-      "In progress:": "进行中：",
-      "Waiting / pending:": "等待确认：",
-      "Meetings and notes:": "会议和笔记：",
-      "Follow-ups due:": "到期跟进：",
-      "Next steps:": "下一步：",
-    };
-    r = r
-      .split("\n")
-      .map((l) => map[l] || l)
-      .join("\n");
-  }
+  const r = report(
+    state.reportLang === "cn" || state.reportLang === "en"
+      ? state.reportLang
+      : state.lang,
+  );
   return state.reportTemplate
     ? state.reportTemplate.replace(/\{report\}/g, r)
     : r;
 }
 function advancedSettings() {
-  return `${cloudPanel()}${securityPanel()}<h2>${icon("Reports")} Reports & files</h2><label>Report template (use {report} to insert task summary)<textarea id="reportTemplate" rows="3">${esc(state.reportTemplate || "")}</textarea></label><button id="csvExport">Export non-confidential tasks CSV</button>`;
+  return `${cloudPanel()}${securityPanel()}<h2>${icon("Reports")} ${ui("Reports & files")}</h2><label>${ui("Report template (use {report} to insert task summary)")}<textarea id="reportTemplate" rows="3">${esc(state.reportTemplate || "")}</textarea></label><button id="csvExport">${ui("Export non-confidential tasks CSV")}</button>`;
 }
 app.addEventListener("submit", (e) => {
   if ((e.target as HTMLElement).id === "globalSearch") {
@@ -1293,10 +1369,10 @@ app.addEventListener("click", (e) => {
         .replace(/"/g, '""') +
       '"';
     const lines = [
-      ["Title", "Status", "Priority", "Planned", "Due"],
+      ["Title", "Status", "Priority", "Planned", "Due"].map(ui),
       ...state.tasks
         .filter((t) => !t.private && !t.deleted)
-        .map((t) => [t.title, t.status, t.priority, t.date, t.due]),
+        .map((t) => [t.title, ui(t.status), ui(t.priority), t.date, t.due]),
     ]
       .map((r) => r.map(cell).join(","))
       .join("\r\n");
@@ -1358,14 +1434,14 @@ const redirectTo = native
   ? "com.mywork.app://auth"
   : location.origin + location.pathname;
 function cloudPanel() {
-  return `<section class="panel cloud-panel"><h2>Cloud workspace</h2>
-<p class="muted">Sync includes projects and all non-private tasks, meetings, notes and glossary records. Private items stay on this device. Disconnecting keeps local data. Use a separate browser profile on shared devices.</p>
-<p id="syncStatus" role="status">${esc(cloudMessage)}</p>
+  return `<section class="panel cloud-panel"><h2>${ui("Cloud workspace")}</h2>
+<p class="muted">${ui("Sync includes projects and all non-private tasks, meetings, notes and glossary records. Private items stay on this device. Disconnecting keeps local data. Use a separate browser profile on shared devices.")}</p>
+<p id="syncStatus" role="status">${esc(connectionText(cloudMessage))}</p>
 ${
   cloudSession
-    ? `<div class="toolbar"><button id="enableSync" class="primary">${automatic() ? "Pause sync" : "Enable automatic sync"}</button><button id="syncNow">Sync now</button><button id="cloudLogout">Disconnect</button></div>
-<details><summary>v0.9 manual snapshot</summary><p>Separate snapshot for selected public standalone tasks only.</p><div class="toolbar"><button id="cloudPull">Download cloud tasks</button><button id="cloudPush">Upload selected tasks</button></div></details>`
-    : `<form id="cloudLogin" class="form"><label>Supabase publishable key<input name="key" required value="${esc(cloudKey)}" autocomplete="off"></label><label>Email<input name="email" type="email" autocomplete="email" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><div class="toolbar"><button class="primary">Sign in</button><button value="signup">Create account</button><button value="google" formnovalidate>Continue with Google</button></div></form>`
+    ? `<div class="toolbar"><button id="enableSync" class="primary">${ui(automatic() ? "Pause sync" : "Enable automatic sync")}</button><button id="syncNow">${ui("Sync now")}</button><button id="cloudLogout">${ui("Disconnect")}</button></div>
+<details><summary>${ui("v0.9 manual snapshot")}</summary><p>${ui("Separate snapshot for selected public standalone tasks only.")}</p><div class="toolbar"><button id="cloudPull">${ui("Download cloud tasks")}</button><button id="cloudPush">${ui("Upload selected tasks")}</button></div></details>`
+    : `<form id="cloudLogin" class="form"><label>${ui("Supabase publishable key")}<input name="key" required value="${esc(cloudKey)}" autocomplete="off"></label><label>${ui("Email")}<input name="email" type="email" autocomplete="email" required></label><label>${ui("Password")}<input name="password" type="password" autocomplete="current-password" required></label><div class="toolbar"><button class="primary">${ui("Sign in")}</button><button value="signup">${ui("Create account")}</button><button value="google" formnovalidate>${ui("Continue with Google")}</button></div></form>`
 }</section>`;
 }
 function connect() {
@@ -1437,7 +1513,7 @@ function schedule() {
 function statusMessage(message: string) {
   cloudMessage = message;
   for (const node of document.querySelectorAll("#syncStatus,#connectionStatus"))
-    node.textContent = message;
+    node.textContent = connectionText(message);
 }
 // An open editor holds references to the current records. Wait for save or
 // cancel before replacing them with a remote snapshot.
@@ -1495,7 +1571,12 @@ async function exchange(manual = false) {
       entries: state.entries || [],
     };
     const base = JSON.parse(localStorage.getItem(baseKey) || "null") ?? empty();
-    const { result, conflicts } = merge(base, device, remote);
+    const { result, conflicts } = merge(
+      base,
+      device,
+      remote,
+      tr(" (conflict copy)", "（冲突副本）"),
+    );
     const candidate = { ...state };
     for (const g of groups) {
       const ids = new Set(publicData(device)[g].map((r) => r.id));
@@ -1529,7 +1610,10 @@ async function exchange(manual = false) {
     localStorage.setItem(baseKey, JSON.stringify(result));
     if (conflicts.length)
       toast("Concurrent edits preserved · check conflict copies");
-    statusMessage("Synced · " + new Date().toLocaleTimeString());
+    statusMessage(
+      "Synced · " +
+        new Date().toLocaleTimeString(state.lang === "cn" ? "zh-CN" : "en"),
+    );
   } catch (e) {
     statusMessage(
       "Sync pending · " +
@@ -1557,9 +1641,12 @@ app.addEventListener("click", (e) => {
       );
     if (
       !confirm(
-        "Link this local workspace to " +
+        tr("Link this local workspace to ", "将本地工作区关联至 ") +
           cloudSession.user.id +
-          " and sync all projects and non-private records?",
+          tr(
+            " and sync all projects and non-private records?",
+            " 并同步所有项目和非私密记录吗？",
+          ),
       )
     )
       return;
@@ -1640,7 +1727,9 @@ app.addEventListener("click", (e) => {
           throw new Error("Invalid cloud payload");
         if (
           !confirm(
-            "Merge cloud tasks? Existing local tasks with matching IDs will be kept.",
+            ui(
+              "Merge cloud tasks? Existing local tasks with matching IDs will be kept.",
+            ),
           )
         )
           return;
@@ -1675,9 +1764,12 @@ app.addEventListener("click", (e) => {
     }
     if (
       !confirm(
-        "Upload " +
+        tr("Upload ", "上传 ") +
           tasks.length +
-          " selected task titles and basic fields? This replaces the previous cloud snapshot.",
+          tr(
+            " selected task titles and basic fields? This replaces the previous cloud snapshot.",
+            " 个选中任务的标题和基本信息吗？这将替换之前的云端快照。",
+          ),
       )
     )
       return;
@@ -1709,7 +1801,7 @@ function reminders() {
     .flatMap((t) => {
       const out: { task: Task; reason: string; day: string }[] = [];
       for (const [day, reason] of [
-        [t.time ? t.date : undefined, "Scheduled · " + t.time],
+        [t.time ? t.date : undefined, tr("Scheduled · ", "已安排 · ") + t.time],
         [t.due, "Deadline"],
         [t.nextFollow, "Follow-up"],
         [t.promised, "Promised delivery"],
@@ -1721,23 +1813,25 @@ function reminders() {
     .sort((a, b) => a.day.localeCompare(b.day));
 }
 function reminderPanel() {
-  return `<section class="panel"><h2>Reminder center</h2><p class="muted">Overdue and upcoming within two days. In-app only.</p>${
+  return `<section class="panel"><h2>${ui("Reminder center")}</h2><p class="muted">${ui("Overdue and upcoming within two days. In-app only.")}</p>${
     reminders()
       .map(
         (r) =>
-          `<div class="task reminder ${r.day < today() ? "late" : ""}">${badge(r.day < today() ? "TriangleAlert" : "Clock3")}<span><strong>${esc(r.task.title)}</strong><br><small>${esc(r.reason)} · ${esc(r.day)} · ${r.day < today() ? "Overdue" : r.day === today() ? "Today" : "Upcoming"}</small></span><button data-edit="${esc(r.task.id)}">Open</button></div>`,
+          `<div class="task reminder ${r.day < today() ? "late" : ""}">${badge(r.day < today() ? "TriangleAlert" : "Clock3")}<span><strong>${esc(r.task.title)}</strong><br><small>${esc(ui(r.reason))} · ${esc(r.day)} · ${ui(r.day < today() ? "Overdue" : r.day === today() ? "Today" : "Upcoming")}</small></span><button data-edit="${esc(r.task.id)}">${ui("Open")}</button></div>`,
       )
       .join("") || blank("Smile", "All caught up")
   }</section>`;
 }
 function aiPrompt() {
   return (
-    "Please suggest priorities, break tasks into actionable steps, identify missed follow-ups and blockers. Do not invent progress. Review all text for confidential information before sharing.\n" +
-    report()
+    tr(
+      "Please suggest priorities, break tasks into actionable steps, identify missed follow-ups and blockers. Do not invent progress. Review all text for confidential information before sharing.\n",
+      "请建议任务优先级，将任务拆解为可执行的步骤，并找出遗漏的跟进和阻碍。不要虚构进度。分享前请检查是否含有机密信息。\n",
+    ) + report()
   );
 }
 function securityPanel() {
-  return `<section class="panel"><h2>Encrypted backup</h2><p class="muted">Password-protected export only. Local storage remains unencrypted. Keep the password safe.</p><button id="encryptBackup">Export encrypted backup</button> <button id="decryptBackup">Restore encrypted backup</button></section><section class="panel"><h2>${icon("More")} Navigation</h2><p class="muted">Choose optional modules to show. Settings and More always remain accessible.</p>${["Calendar", "Projects", "Follow-ups", "Meetings", "Notes", "Glossary", "Reports", "Analytics", "AI Assistant", "Timeline"].map((x) => `<label class="checkline"><input type="checkbox" data-nav-option="${x}" ${state.hiddenNav?.includes(x) ? "" : "checked"}>${icon(x, 16)} ${x}</label>`).join("")}</section>`;
+  return `<section class="panel"><h2>${ui("Encrypted backup")}</h2><p class="muted">${ui("Password-protected export only. Local storage remains unencrypted. Keep the password safe.")}</p><button id="encryptBackup">${ui("Export encrypted backup")}</button> <button id="decryptBackup">${ui("Restore encrypted backup")}</button></section><section class="panel"><h2>${icon("More")} ${ui("Navigation")}</h2><p class="muted">${ui("Choose optional modules to show. Settings and More always remain accessible.")}</p>${["Calendar", "Projects", "Follow-ups", "Meetings", "Notes", "Glossary", "Reports", "Analytics", "AI Assistant", "Timeline"].map((x) => `<label class="checkline"><input type="checkbox" data-nav-option="${x}" ${state.hiddenNav?.includes(x) ? "" : "checked"}>${icon(x, 16)} ${ui(x)}</label>`).join("")}</section>`;
 }
 const b64 = (a: Uint8Array) => {
   let s = "";
@@ -1772,7 +1866,7 @@ function passwordDialog(
   restore = false,
 ) {
   const d = document.querySelector<HTMLDialogElement>("#modal")!;
-  d.innerHTML = `<form class="form"><h2>${title}</h2>${restore ? '<label>Backup file<input type="file" name="file" accept=".json" required></label>' : ""}<label>Password<input name="password" type="password" minlength="12" required autocomplete="off"></label>${restore ? "" : '<label>Confirm password<input name="confirm" type="password" required></label>'}<p role="alert" class="muted" id="backupError"></p><div class="form-actions"><button type="button" id="closeBackup">Cancel</button><button class="primary">${restore ? "Restore" : "Export"}</button></div></form>`;
+  d.innerHTML = `<form class="form"><h2>${ui(title)}</h2>${restore ? filePicker(true) : ""}<label>${ui("Password")}<input name="password" type="password" minlength="12" required autocomplete="off"></label>${restore ? "" : `<label>${ui("Confirm password")}<input name="confirm" type="password" required></label>`}<p role="alert" class="muted" id="backupError"></p><div class="form-actions"><button type="button" id="closeBackup">${ui("Cancel")}</button><button class="primary">${ui(restore ? "Restore" : "Export")}</button></div></form>`;
   d.showModal();
   d.querySelector("#closeBackup")!.addEventListener("click", () => d.close());
   d.querySelector("form")!.addEventListener("submit", async (e) => {
@@ -1782,7 +1876,7 @@ function passwordDialog(
       err = d.querySelector("#backupError")!,
       btn = d.querySelector<HTMLButtonElement>("button.primary")!;
     if (!restore && pw !== f.get("confirm")) {
-      err.textContent = "Passwords do not match";
+      err.textContent = ui("Passwords do not match");
       return;
     }
     btn.disabled = true;
@@ -1790,8 +1884,9 @@ function passwordDialog(
       await fn(pw, f.get("file") as File);
       d.close();
     } catch {
-      err.textContent =
-        "Operation failed. Check password, file and browser security support.";
+      err.textContent = ui(
+        "Operation failed. Check password, file and browser security support.",
+      );
     } finally {
       btn.disabled = false;
     }
@@ -1857,7 +1952,7 @@ app.addEventListener("click", (e) => {
           )
         )
           throw Error();
-        if (!confirm("Replace all local data with this backup?")) return;
+        if (!confirm(ui("Replace all local data with this backup?"))) return;
         localStorage.removeItem(autoKey);
         state = v;
         save();
@@ -1898,7 +1993,7 @@ function alertDue() {
   ).length;
   if (count && lastAlert !== today() + clock) {
     lastAlert = today() + clock;
-    toast(count + " scheduled task(s) due now");
+    toast(count + tr(" scheduled task(s) due now", " 项任务已到时间"));
   }
 }
 setInterval(alertDue, 15000);
@@ -1962,13 +2057,15 @@ function decorateWorkspace() {
           : button.matches(".searchbar button")
             ? "Search"
             : button.matches("[data-edit],[data-entry]") &&
-                button.textContent === "Edit"
+                button.textContent === ui("Edit")
               ? "PenLine"
               : "");
     if (name) button.insertAdjacentHTML("afterbegin", icon(name, 16) + " ");
   });
   main.querySelectorAll("h2,h3").forEach((h) => {
-    const name = titles[h.textContent || ""];
+    const name = Object.entries(titles).find(
+      ([key]) => ui(key) === h.textContent,
+    )?.[1];
     if (name && !h.closest(".prewrap") && !h.querySelector("svg"))
       h.insertAdjacentHTML("afterbegin", icon(name, 19) + " ");
   });

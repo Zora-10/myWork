@@ -1723,3 +1723,9 @@ main[data-screen="Settings"] .panel button {
     padding: 11px;
   }
 }
+.pick-file{position:relative;cursor:pointer}
+.pick-file span{padding:10px 14px;border-radius:12px;background:#ede6ff;color:#56377d;justify-self:start}
+.pick-file:focus-within span{outline:2px solid #805abb}
+.pick-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.pick-file small{overflow-wrap:anywhere}
+:lang(zh-CN) .welcome h1,:lang(zh-CN) .top h1{letter-spacing:normal}

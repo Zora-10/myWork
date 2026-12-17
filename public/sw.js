@@ -1,4 +1,4 @@
-const CACHE = "mywork-1.0.0-garden";
+const CACHE = "mywork-1.0.0-i18n";
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches
