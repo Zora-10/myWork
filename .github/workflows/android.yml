@@ -1,0 +1,33 @@
+name: Android debug APK
+on: [workflow_dispatch, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: {node-version: "24"}
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '17'}
+      - name: Check Android SDK 35
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
+            sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          fi
+      - run: npm ci && npm run build && npm test
+      - name: Test desktop, mobile and offline sync in Chrome
+        run: |
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory dist &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --retry 6 --retry-connrefused http://localhost:8000/ -o /dev/null
+          CHROME_BIN="$(command -v google-chrome)" npm run test:browser
+          CHROME_BIN="$(command -v google-chrome)" npm run test:visual
+          CHROME_BIN="$(command -v google-chrome)" node tests/screens.mjs
+          CHROME_BIN="$(command -v google-chrome)" node tests/language.mjs
+      - name: Compile and verify signed test APK
+        run: APK_PASS=$(openssl rand -hex 24) bash scripts/apk.sh
+      - uses: actions/upload-artifact@v6
+        with: {name: myWork-debug, path: build/myWork-1.0.0-test.apk, if-no-files-found: error}
