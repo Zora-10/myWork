@@ -1,9 +1,29 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { empty, merge, publicData } from "../src/sync.ts";
+import { canonical, empty, merge, publicData } from "../src/sync.ts";
 const task = { id: "1", title: "original", private: false };
 const s = (...tasks) => ({ ...empty(), tasks });
+const base = {
+  ...task,
+  checklist: [{ text: "review", done: false }],
+  followHistory: [{ note: "call", at: "2026-01-01" }],
+};
+const reordered = {
+  ...task,
+  checklist: [{ done: false, text: "review" }],
+  followHistory: [{ at: "2026-01-01", note: "call" }],
+};
+assert.equal(canonical(s(base)), canonical(s(reordered)));
+assert.notEqual(canonical([1, 2]), canonical([2, 1]));
+const edited = { ...base, title: "offline edit" };
+assert.deepEqual(merge(s(base), s(edited), s(reordered)).result, s(edited));
+assert.equal(
+  merge(s(base), s(edited), s({ ...reordered, title: "online edit" })).conflicts
+    .length,
+  1,
+);
+console.log("PASS nested JSON key order and genuine conflicts");
 const secret = { ...task, private: true, title: "private" };
 assert.deepEqual(publicData(s(secret, { id: "missing" })), empty());
 assert.deepEqual(merge(s(task), s(secret), s(task)).result, empty());

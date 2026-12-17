@@ -94,21 +94,21 @@ try {
     if (name === "Reports")
       assert.ok(!(await p.locator("main").innerText()).includes("PRIVATE"));
   }
-  await nav(p,"Settings");
-  const password=crypto.randomUUID()
-  await p.click("#encryptBackup")
-  await p.fill("dialog [name=password]",password)
-  await p.fill("dialog [name=confirm]",password)
-  const download=p.waitForEvent("download")
-  await p.click("dialog .primary")
-  const file=await (await download).path()
-  await p.click("#decryptBackup")
-  await p.setInputFiles("dialog [name=file]",file)
-  await p.fill("dialog [name=password]",password)
-  await p.click("dialog .primary")
-  await p.waitForSelector("dialog[open]",{state:"hidden"})
-  assert.equal((await read(p)).tasks.length,2)
-  console.log("PASS encrypted backup round trip")
+  await nav(p, "Settings");
+  const password = crypto.randomUUID();
+  await p.click("#encryptBackup");
+  await p.fill("dialog [name=password]", password);
+  await p.fill("dialog [name=confirm]", password);
+  const download = p.waitForEvent("download");
+  await p.click("dialog .primary");
+  const file = await (await download).path();
+  await p.click("#decryptBackup");
+  await p.setInputFiles("dialog [name=file]", file);
+  await p.fill("dialog [name=password]", password);
+  await p.click("dialog .primary");
+  await p.waitForSelector("dialog[open]", { state: "hidden" });
+  assert.equal((await read(p)).tasks.length, 2);
+  console.log("PASS encrypted backup round trip");
   await connect(p);
   assert.equal(server.payload.tasks.length, 1);
   assert.equal(server.payload.projects.length, 1);
@@ -128,6 +128,24 @@ try {
   await p.waitForFunction(
     () => JSON.parse(localStorage["mywork.v1"]).tasks.length === 3,
   );
+  await p.click("#add");
+  await p.fill("#taskForm [name=title]", "unfinished edit");
+  const revision = server.revision;
+  await p.locator("#syncNow").evaluate((button) => button.click());
+  assert.equal(await p.inputValue("#taskForm [name=title]"), "unfinished edit");
+  await p.click("#cancel");
+  await p.waitForFunction(() =>
+    document.querySelector("#connectionStatus")?.textContent.includes("Synced"),
+  );
+  assert.equal(server.revision, revision);
+  await create(q, "follow up");
+  await nav(q, "Tasks");
+  await q.locator("[data-edit]").filter({ visible: true }).last().click();
+  await q.fill("#taskForm [name=nextFollow]", "2026-01-01");
+  await q.locator("#taskForm").evaluate((f) => f.requestSubmit());
+  await nav(q, "Follow-ups");
+  assert.equal(await q.locator("[data-follow]").count(), 1);
+  console.log("PASS open editor and scheduled follow-up on active task");
   assert.deepEqual(errors, []);
   console.log(
     "PASS desktop/mobile creation, report privacy, offline reload, reconnect and two-context sync (mock Supabase)",

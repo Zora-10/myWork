@@ -15,11 +15,16 @@ export function publicData(s: Partial<Snapshot>) {
     }
   return out;
 }
-function canonical(row?: Row) {
-  return (
-    row &&
-    JSON.stringify(Object.entries(row).sort(([a], [b]) => a.localeCompare(b)))
-  );
+// PostgreSQL jsonb may reorder keys at any depth. Array order remains meaningful.
+export function canonical(value: unknown) {
+  return JSON.stringify(value, (_, item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+    return Object.fromEntries(
+      Object.keys(item)
+        .sort()
+        .map((key) => [key, item[key]]),
+    );
+  });
 }
 // A missing record relative to the last common snapshot represents deletion.
 export function merge(base: Snapshot, device: Snapshot, remote: Snapshot) {

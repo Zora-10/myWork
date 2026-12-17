@@ -257,7 +257,9 @@ function render() {
       page === "Follow-ups"
         ? pending.filter(
             (t) =>
-              t.status === "Waiting" || t.status === "Pending Confirmation",
+              t.status === "Waiting" ||
+              t.status === "Pending Confirmation" ||
+              !!t.nextFollow,
           )
         : visible
     ).filter(
@@ -1277,7 +1279,14 @@ app.addEventListener("change", (e) => {
 });
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { merge, empty, publicData, groups, type Snapshot } from "./sync";
+import {
+  canonical,
+  merge,
+  empty,
+  publicData,
+  groups,
+  type Snapshot,
+} from "./sync";
 const cloudUrl = "https://slqhibeqihdirlyjnbuq.supabase.co";
 let cloudKey = localStorage.getItem("mywork.public") || "";
 let client: SupabaseClient | undefined;
@@ -1376,7 +1385,14 @@ function statusMessage(message: string) {
   for (const node of document.querySelectorAll("#syncStatus,#connectionStatus"))
     node.textContent = message;
 }
+// An open editor holds references to the current records. Wait for save or
+// cancel before replacing them with a remote snapshot.
+function editing() {
+  return !!document.querySelector("dialog[open]");
+}
+app.addEventListener("close", schedule, true);
 async function exchange(manual = false) {
+  if (editing()) return;
   if (
     syncing ||
     cloudBusy ||
@@ -1398,6 +1414,7 @@ async function exchange(manual = false) {
       .eq("owner_id", owner)
       .maybeSingle();
     if (error) throw error;
+    if (editing()) return;
     if (
       cloudSession?.user.id !== owner ||
       (!manual && !automatic()) ||
@@ -1432,7 +1449,7 @@ async function exchange(manual = false) {
         [g]: [...result[g], ...device[g].filter((r) => !ids.has(r.id))],
       });
     }
-    const changed = JSON.stringify(result) !== JSON.stringify(remote);
+    const changed = canonical(result) !== canonical(remote);
     if (changed) {
       const { error } = await client.rpc("mywork_save", {
         expected: data?.revision ?? 0,
@@ -1442,6 +1459,7 @@ async function exchange(manual = false) {
     }
     if (cloudSession?.user.id !== owner) return;
     if (
+      editing() ||
       JSON.stringify(state) !== before ||
       localStorage.getItem(key) !== before
     ) {
