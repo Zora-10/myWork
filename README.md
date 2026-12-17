@@ -21,7 +21,7 @@ Use the free plan and connect Zora-10/myWork with production branch main after r
 
 ## Android
 
-Use JDK 17, Gradle 8.9, platform 35 and Build Tools 35.0.0. After the Web build run `gradle -p android assembleDebug` or use Android debug APK in Actions. The app bundles dist under the existing HTTPS WebView origin. Android 8+ with current System WebView required. The alternative scripts/apk.sh uses Android SDK command line tooling with ANDROID_HOME and an externally generated APK_PASS for a test key. Keep the same protected release signing key for future production updates. Test keys are not a production identity. Increase versionCode on every release.
+Use JDK 17, Gradle 8.9, platform 35 and Build Tools 35.0.0. After the Web build run `gradle -p android assembleDebug` or use Android debug APK in Actions. The app bundles dist under the existing HTTPS WebView origin. Android 8+ with current System WebView required. The alternative scripts/apk.sh uses Android SDK command line tooling with ANDROID_HOME and an externally generated APK_PASS for a temporary test key (set APK_KEYSTORE to reuse a protected key outside the checkout). Keep the same protected release signing key for future production updates. Test keys are not a production identity. Increase versionCode on every release.
 
 ## Production acceptance
 

@@ -13,7 +13,7 @@ javac --release 17 -classpath "$jar" -d "$out/classes" "$src/java/com/mywork/app
 d8 --min-api 26 --lib "$jar" --output "$out" "$out"/classes/com/mywork/app/*.class
 (cd "$out" && zip -q raw.apk classes.dex)
 zipalign -f 4 "$out/raw.apk" "$out/aligned.apk"
-ks="$ANDROID_HOME/mywork-debug.jks"
+ks="${APK_KEYSTORE:-$out/mywork-debug.jks}"
 if [[ ! -f "$ks" ]]; then
  keytool -genkeypair -keystore "$ks" -alias debug -keyalg RSA -validity 3650 -dname CN=myWork -storepass:env APK_PASS
 fi
