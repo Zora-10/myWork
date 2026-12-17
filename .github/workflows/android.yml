@@ -25,6 +25,7 @@ jobs:
           curl --fail --retry 6 --retry-connrefused http://localhost:8000/ -o /dev/null
           CHROME_BIN="$(command -v google-chrome)" npm run test:browser
           CHROME_BIN="$(command -v google-chrome)" npm run test:visual
+          CHROME_BIN="$(command -v google-chrome)" node tests/screens.mjs
       - name: Compile and verify signed test APK
         run: APK_PASS=$(openssl rand -hex 24) bash scripts/apk.sh
       - uses: actions/upload-artifact@v6
