@@ -6,7 +6,7 @@ jar=$ANDROID_HOME/platforms/android-35/android.jar
 out=$(mktemp -d)
 src=android/app/src/main
 mkdir -p build "$out/classes"
-sed 's/<manifest /<manifest package="com.mywork.app" android:versionCode="10" android:versionName="1.0.0" /;s/<application /<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"\/><application /' "$src/AndroidManifest.xml" > "$out/AndroidManifest.xml"
+sed 's/<manifest /<manifest package="com.mywork.app" android:versionCode="11" android:versionName="1.0.0" /;s/<application /<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"\/><application /' "$src/AndroidManifest.xml" > "$out/AndroidManifest.xml"
 aapt2 compile --dir "$src/res" -o "$out/res.zip"
 aapt2 link -I "$jar" --manifest "$out/AndroidManifest.xml" -A dist -o "$out/raw.apk" "$out/res.zip"
 javac --release 17 -classpath "$jar" -d "$out/classes" "$src/java/com/mywork/app/MainActivity.java"

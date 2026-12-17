@@ -744,3 +744,391 @@ body[data-theme="lavender"] .primary {
     top: calc(12px + env(safe-area-inset-top));
   }
 }
+.glyph {
+  flex: none;
+  vertical-align: middle;
+  pointer-events: none;
+}
+body:not(.dark) {
+  background: #faf9fe;
+  color: #382f4d;
+}
+body:not(.dark) aside {
+  background: #fff;
+  border-right: 1px solid #eee9f6;
+}
+.brand,
+aside button,
+.dashboard h2,
+.bottom button,
+.welcome small,
+.stats .tile,
+.connection span,
+.top button,
+button.tile,
+.quiet,
+.focus button[data-focus-task],
+.agenda h2 button,
+.quiet button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand {
+  letter-spacing: -1px;
+  margin: 0 10px;
+  color: #8361bf;
+}
+.brand .glyph {
+  fill: #f4d5ef;
+}
+aside > p {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin: 24px 10px 12px;
+}
+aside button {
+  font-size: 14px;
+  font-weight: 550;
+  padding: 10px 12px;
+  gap: 13px;
+}
+aside button .glyph {
+  color: #9475ca;
+}
+aside button:nth-of-type(3n) .glyph {
+  color: #d56e8f;
+}
+aside button:nth-of-type(3n + 2) .glyph {
+  color: #369786;
+}
+aside button.active,
+.bottom button.active {
+  background: #efe9ff;
+  color: #6242a3;
+}
+aside button:hover {
+  background: #f6f0fc;
+  color: #604386;
+}
+aside small {
+  display: block;
+  margin: 18px;
+}
+.top button {
+  justify-content: center;
+  gap: 7px;
+  font-weight: 600;
+  font-size: 14px;
+}
+body:not(.dark) .top button:not(.primary) {
+  background: white;
+  border: 1px solid #eae5f3;
+}
+body[data-theme="mixed"] button.primary {
+  background: #805abb;
+  color: white;
+  box-shadow: 0 4px 10px #8668b62b;
+}
+.top h1 {
+  margin: 2px 0 0;
+  letter-spacing: -1px;
+}
+.top small {
+  font-weight: 550;
+}
+.welcome {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(108deg, #ece4ff, #f7e4fa 58%, #ffe7db);
+  border-radius: 26px;
+  color: #493460;
+  padding: 24px 32px;
+  min-height: 178px;
+}
+.welcome small {
+  font-size: 14px;
+  color: #70568d;
+  font-weight: 600;
+  gap: 7px;
+}
+.welcome h1 {
+  margin: 6px 0 14px;
+  letter-spacing: -1.3px;
+  font-size: clamp(25px, 3vw, 36px);
+}
+.bunny {
+  position: absolute;
+  right: 3%;
+  width: 46%;
+  height: 100%;
+  bottom: 0;
+  z-index: -1;
+}
+.welcome span {
+  font-size: 13px;
+}
+.meter {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.meter .progress {
+  background: #fff;
+  width: 32%;
+  height: 9px;
+}
+.meter b {
+  background: #9872dc;
+}
+.stats {
+  margin: 18px 0;
+}
+.stats .tile {
+  padding: 17px;
+  gap: 13px;
+  font-size: 14px;
+  font-weight: 550;
+  color: #524660;
+}
+.stats strong {
+  margin: 0;
+  font-size: 26px;
+}
+.stats i {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  width: 44px;
+  border-radius: 15px;
+  background: #ffffffb8;
+  color: #8560c5;
+}
+.stats .tile:nth-child(2) i {
+  color: #278667;
+}
+.stats .tile:nth-child(3) i {
+  color: #bf7122;
+}
+.stats .tile:nth-child(4) i {
+  color: #cb5070;
+}
+.dashboard {
+  grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+  align-items: stretch;
+}
+.dashboard h2 {
+  margin: 0 0 15px;
+  letter-spacing: -0.4px;
+  font-size: 18px;
+}
+.dashboard h2 > .glyph {
+  color: #9266cd;
+}
+.focus h2 > .glyph {
+  fill: #ffe291;
+  stroke: #c48623;
+}
+.week h2 > .glyph {
+  color: #319986;
+}
+.panel {
+  min-width: 0;
+  box-shadow: 0 3px 15px #684b9010;
+}
+.agenda {
+  grid-row: span 2;
+}
+.agenda h2 button {
+  margin-left: auto;
+  gap: 3px;
+  color: #8864b7;
+  background: none;
+  font-size: 13px;
+  padding: 6px;
+}
+.quiet {
+  justify-content: center;
+  flex-direction: column;
+  min-height: 200px;
+  color: #917bc3;
+}
+.quiet > .glyph {
+  fill: #fae1f1;
+}
+.quiet button,
+.focus button[data-focus-task] {
+  font-size: 14px;
+  gap: 6px;
+}
+.focus button[data-focus-task] {
+  width: 100%;
+  justify-content: center;
+  border: 1px dashed #dbbad1;
+  background: #fff7f9;
+  color: #9d587a;
+  padding: 15px;
+}
+.week .bars {
+  margin: 0;
+  height: 133px;
+  gap: 6px;
+}
+.bar b {
+  background: #acdfcd;
+  margin: 4px auto;
+  max-width: 36px;
+  border-radius: 7px;
+}
+.bar:last-child b {
+  background: #b69ae8;
+}
+button.tile {
+  justify-content: center;
+  flex-direction: column;
+}
+.task input[type="checkbox"] {
+  accent-color: #855cc5;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.task button[data-edit] {
+  padding: 10px;
+}
+.connection {
+  margin: 16px 0;
+  font-weight: 500;
+}
+.connection span {
+  gap: 5px;
+}
+body.dark .stats .tile {
+  color: white;
+}
+@media (max-width: 1050px) {
+  .stats .tile {
+    padding: 12px;
+    gap: 7px;
+  }
+  .stats i {
+    height: 32px;
+    width: 32px;
+  }
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard {
+    grid-template-columns: 1fr;
+  }
+  .agenda {
+    grid-row: auto;
+  }
+}
+@media (max-width: 700px) {
+  .top {
+    grid-template-columns: 1fr auto auto auto;
+    gap: 5px;
+  }
+  .top > div {
+    grid-column: auto;
+    min-width: 0;
+  }
+  .top h1 {
+    font-size: 20px;
+    overflow-wrap: anywhere;
+  }
+  .top small {
+    display: none;
+  }
+  .top button {
+    padding: 9px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .top button[data-page="Search"] {
+    font-size: 0;
+    gap: 0;
+  }
+  .welcome {
+    padding: 17px;
+    min-height: 141px;
+    border-radius: 20px;
+  }
+  .welcome h1 {
+    font-size: clamp(17px, 5vw, 25px);
+    letter-spacing: -0.7px;
+    margin-top: 8px;
+  }
+  .welcome small,
+  .welcome span,
+  .meter {
+    font-size: 11px;
+  }
+  .bunny {
+    width: 48%;
+    right: -3%;
+    height: auto;
+    bottom: 8%;
+  }
+  .stats {
+    margin: 12px 0;
+  }
+  .stats .tile {
+    font-size: 12px;
+    padding: 11px;
+    border-radius: 16px;
+  }
+  .stats strong {
+    font-size: 21px;
+  }
+  .stats i {
+    height: 36px;
+    width: 36px;
+    border-radius: 12px;
+  }
+  .stats .glyph {
+    width: 19px;
+  }
+  .dashboard {
+    gap: 12px;
+  }
+  .dashboard h2 {
+    font-size: 16px;
+  }
+  .agenda h2 button {
+    font-size: 12px;
+    padding: 2px;
+  }
+  .quiet {
+    min-height: 115px;
+  }
+  .bottom button {
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+    padding: 7px 0;
+  }
+  .connection {
+    margin: 11px 0;
+  }
+  .panel {
+    padding: 16px;
+  }
+}
+@media (max-width: 375px) {
+  .top {
+    grid-template-columns: 1fr 1fr 1.6fr;
+  }
+  .top > div {
+    grid-column: 1/-1;
+  }
+  .top button[data-page="Search"] {
+    font-size: 12px;
+    gap: 4px;
+  }
+}

@@ -1,3 +1,4 @@
+import { icon, bunny } from "./art";
 type Status =
   | "To Do"
   | "In Progress"
@@ -201,7 +202,7 @@ function rows(ts: Task[]) {
     ? ts
         .map(
           (t) =>
-            `<div class="task ${t.status === "Completed" ? "done" : ""}"><input type="checkbox" aria-label="Complete ${esc(t.title)}" data-toggle="${esc(t.id)}" ${t.status === "Completed" ? "checked" : ""}><span>${esc(t.title)} ${t.focus === today() ? "★" : ""}<br><small>${esc(t.date || "No date")} · ${esc(t.status)} ${t.private ? "· 🔒 Local only" : ""}</small></span>${page === "Tasks" ? `<input type="checkbox" aria-label="Select for bulk action" data-select="${esc(t.id)}" ${selected.has(t.id) ? "checked" : ""}>` : ""}<button data-edit="${esc(t.id)}" aria-label="Edit task">✎</button></div>`,
+            `<div class="task ${t.status === "Completed" ? "done" : ""}"><input type="checkbox" aria-label="Complete ${esc(t.title)}" data-toggle="${esc(t.id)}" ${t.status === "Completed" ? "checked" : ""}><span>${esc(t.title)} ${t.focus === today() ? "★" : ""}<br><small>${esc(t.date || "No date")} · ${esc(t.status)} ${t.private ? "· 🔒 Local only" : ""}</small></span>${page === "Tasks" ? `<input type="checkbox" aria-label="Select for bulk action" data-select="${esc(t.id)}" ${selected.has(t.id) ? "checked" : ""}>` : ""}<button data-edit="${esc(t.id)}" aria-label="Edit task">${icon("PenLine", 17)}</button></div>`,
         )
         .join("")
     : `<p class="muted">${tr("Nothing here yet. Add a task to get started.", "暂无任务，新增一项开始吧。")}</p>`;
@@ -220,7 +221,11 @@ function render() {
     pct = todayTasks.length ? Math.round((n / todayTasks.length) * 100) : 0;
   let body = "";
   if (page === "Home") {
-    body = `<p class="muted">${esc(new Date().toLocaleDateString(state.lang === "cn" ? "zh-CN" : "en-MY", { dateStyle: "full" }))}</p><div class="cards">${[
+    body = `<section class="welcome"><div><small>${icon("Calendar", 16)} ${esc(new Date().toLocaleDateString(state.lang === "cn" ? "zh-CN" : "en-US", { weekday: "long", month: "long", day: "numeric" }))}</small>
+    <h1>${pct === 100 ? tr("You did it!", "今天的任务都完成啦！") : tr("Make today count", "让今天更有收获")}</h1>
+    <div class="meter"><div class="progress"><b style="width:${pct}%"></b></div><strong>${pct}%</strong></div>
+    <span>${n} / ${todayTasks.length} ${tr("tasks completed today", "今日任务已完成")}</span></div>${bunny}</section>
+    <div class="cards stats">${[
       [tr("Today", "今日"), todayTasks.filter(active).length],
       [tr("Completed", "已完成"), completed.length],
       [
@@ -232,10 +237,15 @@ function render() {
         pending.filter((t) => t.due && t.due < today()).length,
       ],
     ]
-      .map(([a, b]) => `<div class="tile">${a}<strong>${b}</strong></div>`)
+      .map(
+        ([a, b], i) =>
+          `<div class="tile"><i>${icon(["Sun", "CheckCheck", "Clock3", "Flag"][i], 23)}</i><div>${a}<strong>${b}</strong></div></div>`,
+      )
       .join(
         "",
-      )}</div><div class="columns"><section class="panel"><h2>${tr("Today’s tasks", "今日待办")}</h2>${rows(todayTasks)}</section><section class="panel"><h2>Today’s Top 3</h2>${rows(visible.filter((t) => t.focus === today()))}</section><section class="panel"><h2>${tr("Daily progress", "每日进度")}</h2><h1>${pct}%</h1><div class="progress"><b style="width:${pct}%"></b></div><p>${n} / ${todayTasks.length}</p><h2>${tr("Last 7 days", "最近七天")}</h2><div class="bars">${Array.from(
+      )} </div><div class="columns dashboard"><section class="panel agenda"><h2>${icon("Tasks")} ${tr("Today’s tasks", "今日待办")}<button data-page="Tasks">${tr("View all", "查看全部")} ${icon("ArrowUpRight", 15)}</button></h2>${todayTasks.length ? rows(todayTasks) : `<div class="quiet">${icon("Flower2", 40)}<strong>${tr("A fresh start", "全新的一天")}</strong><button data-quick>${icon("Plus", 16)}${tr("Add a task", "添加任务")}</button></div>`}</section>
+    <section class="panel focus"><h2>${icon("Star")}${tr("Today’s Top 3", "今日重点")}</h2>${visible.some((t) => t.focus === today()) ? rows(visible.filter((t) => t.focus === today())) : `<button data-focus-task>${icon("Target")}${tr("Add a priority", "添加重点任务")}</button>`}</section>
+    <section class="panel week"><h2>${icon("ChartColumn")} ${tr("Last 7 days", "最近七天")}</h2><div class="bars">${Array.from(
       { length: 7 },
       (_, i) => {
         const d = new Date();
@@ -375,7 +385,7 @@ function render() {
   } else if (page === "Timeline") {
     body = timeline();
   } else if (page === "More") {
-    body = `<div class="cards">${extra.map((x) => `<button class="tile" data-page="${x}">${tr(x, labels[x] || x)}</button>`).join("")}</div>`;
+    body = `<div class="cards">${extra.map((x) => `<button class="tile" data-page="${x}">${icon(x)}${tr(x, labels[x] || x)}</button>`).join("")}</div>`;
   } else if (page === "Trash" || page === "Archive") {
     body = `<section class="panel">${
       state.tasks
@@ -416,22 +426,22 @@ function render() {
   } else {
     body = `<section class="panel"><h2>${esc(page)}</h2><p class="notice">Planned module — not implemented in v0.9.0.</p></section>`;
   }
-  app.innerHTML = `<aside><div class="brand">myWork ✦</div><p class="muted">Personal workspace</p>${[
+  app.innerHTML = `<aside><div class="brand">${icon("Flower2", 31)}myWork</div><p class="muted">Personal workspace</p>${[
     ...nav.slice(0, 4),
     ...extra,
   ]
     .filter((x) => !state.hiddenNav?.includes(x))
     .map(
       (x) =>
-        `<button data-page="${x}" class="${page === x ? "active" : ""}">${tr(x, labels[x] || x)}</button>`,
+        `<button data-page="${x}" class="${page === x ? "active" : ""}">${icon(x)}${tr(x, labels[x] || x)}</button>`,
     )
     .join(
       "",
-    )}<small>v1.0.0</small></aside><main><div class="top"><div><small>myWork / ${tr(page, labels[page] || page)}</small><h1>${page === "Home" ? tr("Make today count ✨", "让今天更有收获 ✨") : tr(page, labels[page] || page)}</h1></div><button data-page="Notifications" aria-label="Notifications">🔔 ${reminders().length}</button><button data-page="Search" aria-label="Global search">⌕ Search</button><button class="primary" id="add">+ ${tr("New task", "新增任务")}</button></div>${storageError ? '<p class="notice">Storage failed. Export a backup before closing.</p>' : ""}<div class="connection"><span>● Local first</span><small id="connectionStatus">${esc(cloudMessage)}</small></div>${body}</main><nav class="bottom">${nav
+    )}<small>v1.0.0</small></aside><main><div class="top"><div><small>myWork / ${tr(page, labels[page] || page)}</small><h1>${page === "Home" ? tr("My day", "我的一天") : tr(page, labels[page] || page)}</h1></div><button data-page="Notifications" aria-label="Notifications">${icon("Notifications")} ${reminders().length}</button><button data-page="Search" aria-label="Global search">${icon("Search")} ${tr("Search", "搜索")}</button><button class="primary" id="add">${icon("Plus")} ${tr("New task", "新增任务")}</button></div>${storageError ? '<p class="notice">Storage failed. Export a backup before closing.</p>' : ""}<div class="connection"><span>${icon("Cloud", 16)} ${tr("Local first", "本地优先")}</span><small id="connectionStatus">${esc(cloudMessage)}</small></div>${body}</main><nav class="bottom">${nav
     .filter((x) => !state.hiddenNav?.includes(x))
     .map(
       (x) =>
-        `<button data-page="${x}" class="${page === x ? "active" : ""}">${tr(x, labels[x] || x)}</button>`,
+        `<button data-page="${x}" class="${page === x ? "active" : ""}">${icon(x)}${tr(x, labels[x] || x)}</button>`,
     )
     .join("")}</nav><dialog id="modal"></dialog>`;
 }
@@ -690,7 +700,12 @@ app.addEventListener("click", (e) => {
   } else if (b.dataset.page) {
     page = b.dataset.page;
     render();
-  } else if (b.id === "add") modal();
+  } else if (b.hasAttribute("data-focus-task")) {
+    modal();
+    document.querySelector<HTMLInputElement>(
+      '#taskForm [name="focus"]',
+    )!.checked = true;
+  } else if (b.id === "add" || b.hasAttribute("data-quick")) modal();
   else if (b.dataset.edit)
     modal(state.tasks.find((t) => t.id === b.dataset.edit));
   else if (b.dataset.month) {
@@ -1855,6 +1870,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 if (
+  document.querySelector("link[rel=manifest]") &&
   "serviceWorker" in navigator &&
   location.protocol !== "file:" &&
   location.hostname !== "appassets.androidplatform.net"

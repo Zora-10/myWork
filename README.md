@@ -26,3 +26,7 @@ Use JDK 17, Gradle 8.9, platform 35 and Build Tools 35.0.0. After the Web build 
 ## Production acceptance
 
 On two physical devices sign in with the same test account, add a public task and a private task, and verify only the public one arrives. Edit offline and reconnect. Edit the same item on both devices and check conflict copies. Inspect the database for private markers using synthetic records only. Sign into an isolated third profile as another user and verify isolation. Check email confirmation, Google redirects, encrypted restore, APK installation and upgrade before release.
+
+## Portable edition and dashboard
+
+Run `npm run portable` to produce build/myWork.html with embedded scripts, icons, and styles. Open in a modern desktop browser that permits local files and local storage. Use the same path for every session and make encrypted backups before moving the file. Browser storage for file URLs is browser-dependent. Use HTTPS hosting or the Android app for sign-in. The portable file loads no service worker. Run `npm run test:visual` to exercise it with subresource requests blocked. Icons use Lucide (public/lucide-license.txt).
