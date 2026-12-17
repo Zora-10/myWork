@@ -141,6 +141,7 @@ try {
   await create(q, "follow up");
   await nav(q, "Tasks");
   await q.locator("[data-edit]").filter({ visible: true }).last().click();
+  await q.locator("#taskForm summary").click();
   await q.fill("#taskForm [name=nextFollow]", "2026-01-01");
   await q.locator("#taskForm").evaluate((f) => f.requestSubmit());
   await nav(q, "Follow-ups");
