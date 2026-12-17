@@ -1,0 +1,1843 @@
+type Status =
+  | "To Do"
+  | "In Progress"
+  | "Waiting"
+  | "Pending Confirmation"
+  | "On Hold"
+  | "Completed"
+  | "Cancelled";
+type Task = {
+  repeat?: string;
+  nextCreated?: boolean;
+  bucket?: string;
+  focus?: string;
+  module?: string;
+  id: string;
+  title: string;
+  date: string;
+  status: Status;
+  project: string;
+  priority: string;
+  private: boolean;
+  created: string;
+  completed?: string;
+  description?: string;
+  start?: string;
+  due?: string;
+  time?: string;
+  tags?: string;
+  contact?: string;
+  nextFollow?: string;
+  lastFollow?: string;
+  contactType?: string;
+  promised?: string;
+  followHistory?: { at: string; note: string }[];
+  deleted?: boolean;
+  archived?: boolean;
+  checklist?: { text: string; done: boolean }[];
+  history?: { at: string; action: string }[];
+};
+type Project = {
+  risks?: { title: string; resolved: boolean }[];
+  modules?: string[];
+  milestones?: { title: string; due: string; done: boolean }[];
+  id: string;
+  name: string;
+  color?: string;
+  description?: string;
+  start?: string;
+  due?: string;
+};
+type Entry = {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  project: string;
+  day: string;
+  private: boolean;
+  favorite: boolean;
+  extra: string;
+};
+type State = {
+  homeOrder?: string[];
+  hiddenNav?: string[];
+  theme?: string;
+  reportLang?: string;
+  reportTemplate?: string;
+  entries?: Entry[];
+  rollover?: boolean;
+  workdays?: number[];
+  views?: { name: string; values: string[] }[];
+  version: 1;
+  tasks: Task[];
+  projects: Project[];
+  lang: "en" | "cn";
+  dark: boolean;
+};
+const key = "mywork.v1";
+const initial: State = {
+  version: 1,
+  tasks: [],
+  projects: [],
+  lang: "en",
+  dark: false,
+};
+let state: State = initial;
+try {
+  const raw = localStorage.getItem(key);
+  if (raw) {
+    const parsed = JSON.parse(raw);
+    if (
+      parsed.version === 1 &&
+      Array.isArray(parsed.tasks) &&
+      Array.isArray(parsed.projects)
+    )
+      state = parsed;
+  }
+} catch {
+  /* retain defaults */
+}
+let toastTimer: number | undefined;
+function toast(message: string) {
+  let el = document.querySelector("#toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    el.setAttribute("role", "status");
+    document.body.append(el);
+  }
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el?.classList.remove("show"), 2800);
+}
+let globalQuery = "";
+let calendarMode = "month",
+  reportPeriod = "week",
+  entryQuery = "";
+let page = "Home",
+  filter = "All",
+  month = new Date(),
+  query = "",
+  projectFilter = "",
+  priorityFilter = "",
+  dateFilter = "",
+  contactFilter = "",
+  sort = "smart";
+let storageError = false;
+let viewMode = "list",
+  bucket = "",
+  selected = new Set<string>(),
+  projectDetail = "";
+const statuses: Status[] = [
+  "To Do",
+  "In Progress",
+  "Waiting",
+  "Pending Confirmation",
+  "On Hold",
+  "Completed",
+  "Cancelled",
+];
+const labels: Record<string, string> = {
+  "Project detail": "项目详情",
+  Home: "首页",
+  Tasks: "待办",
+  Calendar: "日历",
+  Projects: "项目",
+  More: "更多",
+  Settings: "设置",
+  "Follow-ups": "跟进",
+  Meetings: "会议",
+  Notes: "笔记",
+  Glossary: "术语",
+  Reports: "汇报",
+  Analytics: "统计",
+  "AI Assistant": "AI 助手",
+};
+const tr = (a: string, b: string) => (state.lang === "cn" ? b : a);
+const esc = (s: unknown) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
+const date = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const today = () => date();
+const active = (t: Task) => !["Completed", "Cancelled"].includes(t.status);
+const save = () => {
+  automate();
+  try {
+    localStorage.setItem(key, JSON.stringify(state));
+    storageError = false;
+    schedule();
+  } catch {
+    storageError = true;
+  }
+  render();
+};
+const app = document.querySelector<HTMLDivElement>("#app")!;
+const nav = ["Home", "Tasks", "Calendar", "Projects", "More"];
+const extra = [
+  "Follow-ups",
+  "Meetings",
+  "Notes",
+  "Glossary",
+  "Reports",
+  "Analytics",
+  "AI Assistant",
+  "Search",
+  "Notifications",
+  "Timeline",
+  "Archive",
+  "Trash",
+  "Settings",
+];
+function rows(ts: Task[]) {
+  return ts.length
+    ? ts
+        .map(
+          (t) =>
+            `<div class="task ${t.status === "Completed" ? "done" : ""}"><input type="checkbox" aria-label="Complete ${esc(t.title)}" data-toggle="${esc(t.id)}" ${t.status === "Completed" ? "checked" : ""}><span>${esc(t.title)} ${t.focus === today() ? "★" : ""}<br><small>${esc(t.date || "No date")} · ${esc(t.status)} ${t.private ? "· 🔒 Local only" : ""}</small></span>${page === "Tasks" ? `<input type="checkbox" aria-label="Select for bulk action" data-select="${esc(t.id)}" ${selected.has(t.id) ? "checked" : ""}>` : ""}<button data-edit="${esc(t.id)}" aria-label="Edit task">✎</button></div>`,
+        )
+        .join("")
+    : `<p class="muted">${tr("Nothing here yet. Add a task to get started.", "暂无任务，新增一项开始吧。")}</p>`;
+}
+function render() {
+  document.body.classList.toggle("dark", state.dark);
+  document.body.dataset.theme = state.theme || "mixed";
+  document.documentElement.lang = state.lang === "cn" ? "zh-CN" : "en";
+  const visible = state.tasks.filter((t) => !t.deleted && !t.archived),
+    pending = visible.filter(active),
+    completed = visible.filter((t) => t.status === "Completed"),
+    todayTasks = visible.filter(
+      (t) => t.date === today() && t.status !== "Cancelled",
+    ),
+    n = todayTasks.filter((t) => t.status === "Completed").length,
+    pct = todayTasks.length ? Math.round((n / todayTasks.length) * 100) : 0;
+  let body = "";
+  if (page === "Home") {
+    body = `<p class="muted">${esc(new Date().toLocaleDateString(state.lang === "cn" ? "zh-CN" : "en-MY", { dateStyle: "full" }))}</p><div class="cards">${[
+      [tr("Today", "今日"), todayTasks.filter(active).length],
+      [tr("Completed", "已完成"), completed.length],
+      [
+        tr("Waiting", "等待回复"),
+        pending.filter((t) => t.status === "Waiting").length,
+      ],
+      [
+        tr("Overdue", "逾期"),
+        pending.filter((t) => t.due && t.due < today()).length,
+      ],
+    ]
+      .map(([a, b]) => `<div class="tile">${a}<strong>${b}</strong></div>`)
+      .join(
+        "",
+      )}</div><div class="columns"><section class="panel"><h2>${tr("Today’s tasks", "今日待办")}</h2>${rows(todayTasks)}</section><section class="panel"><h2>Today’s Top 3</h2>${rows(visible.filter((t) => t.focus === today()))}</section><section class="panel"><h2>${tr("Daily progress", "每日进度")}</h2><h1>${pct}%</h1><div class="progress"><b style="width:${pct}%"></b></div><p>${n} / ${todayTasks.length}</p><h2>${tr("Last 7 days", "最近七天")}</h2><div class="bars">${Array.from(
+      { length: 7 },
+      (_, i) => {
+        const d = new Date();
+        d.setDate(d.getDate() - 6 + i);
+        const c = completed.filter((t) => t.completed === date(d)).length;
+        const max = Math.max(
+          1,
+          ...Array.from({ length: 7 }, (_, j) => {
+            const x = new Date();
+            x.setDate(x.getDate() - j);
+            return completed.filter((t) => t.completed === date(x)).length;
+          }),
+        );
+        return `<div class="bar">${c}<b style="height:${Math.max(2, (c / max) * 90)}px"></b>${d.toLocaleDateString("en", { weekday: "short" })}</div>`;
+      },
+    ).join("")}</div></section></div>`;
+  } else if (page === "Tasks" || page === "Follow-ups") {
+    let ts = (
+      page === "Follow-ups"
+        ? pending.filter(
+            (t) =>
+              t.status === "Waiting" || t.status === "Pending Confirmation",
+          )
+        : visible
+    ).filter(
+      (t) =>
+        (filter === "All" ||
+          (filter === "Today" ? t.date === today() : t.status === filter)) &&
+        (!bucket || (t.bucket || "") === bucket) &&
+        (!projectFilter || t.project === projectFilter) &&
+        (!priorityFilter || t.priority === priorityFilter) &&
+        (!contactFilter ||
+          (t.contact || "")
+            .toLowerCase()
+            .includes(contactFilter.toLowerCase())) &&
+        (!query ||
+          [
+            t.title,
+            t.description,
+            t.tags,
+            t.contact,
+            state.projects.find((p) => p.id === t.project)?.name,
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(query.toLowerCase())) &&
+        (!dateFilter ||
+          (dateFilter === "overdue"
+            ? !!t.due && t.due < today() && active(t)
+            : t.date === dateFilter)),
+    );
+    const rank = ["Urgent", "High", "Medium", "Low"];
+    ts.sort((a, b) =>
+      sort === "name"
+        ? a.title.localeCompare(b.title)
+        : sort === "new"
+          ? b.created.localeCompare(a.created)
+          : (a.due || "9999").localeCompare(b.due || "9999") ||
+            rank.indexOf(a.priority) - rank.indexOf(b.priority),
+    );
+    body = `<section class="panel"><form id="searchForm" class="searchbar"><input name="q" aria-label="Search tasks" placeholder="Search tasks, tags, projects…" value="${esc(query)}"><button class="primary">Search</button></form><details ${projectFilter || priorityFilter || dateFilter || contactFilter ? "open" : ""}><summary>Filters & sorting</summary><div class="filtergrid"><label>Status<select id="filter">${["All", "Today", ...statuses].map((s) => `<option ${filter === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label>Project<select id="projectFilter"><option value="">All projects</option>${state.projects.map((p) => `<option value="${esc(p.id)}" ${projectFilter === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><label>Priority<select id="priorityFilter"><option value="">All priorities</option>${rank.map((p) => `<option ${priorityFilter === p ? "selected" : ""}>${p}</option>`).join("")}</select></label><label>Planned date<input id="dateFilter" type="date" value="${dateFilter === "overdue" ? "" : esc(dateFilter)}"></label><label>Contact<input id="contactFilter" value="${esc(contactFilter)}"></label><label>Sort<select id="sort">${["smart", "name", "new"].map((p) => `<option ${sort === p ? "selected" : ""}>${p}</option>`).join("")}</select></label></div><button id="resetFilters">Clear filters</button> <button id="overdueFilter">Overdue only</button></details><div class="toolbar"><button data-bucket="all">All</button><button data-bucket="Inbox">Inbox</button><button data-bucket="Someday">Someday</button><button id="switchView">${viewMode === "list" ? "Board" : "List"}</button><button id="saveView">Save view</button></div><div class="toolbar">${(state.views || []).map((v, i) => `<button data-view="${i}">${esc(v.name)}</button><button data-remove-view="${i}" aria-label="Delete saved view">×</button>`).join("")}</div>${page === "Tasks" ? `<div class="toolbar"><small>${selected.size} selected</small><button id="bulkComplete" ${selected.size ? "" : "disabled"}>Complete selected</button><button id="bulkTrash" ${selected.size ? "" : "disabled"}>Trash selected</button></div>` : ""}<p class="muted">${ts.length} tasks</p>${
+      page === "Follow-ups"
+        ? ts
+            .map(
+              (t) =>
+                `<article class="followcard"><div class="line"><strong>${esc(t.title)}</strong><button data-edit="${esc(t.id)}">Edit</button></div><p>${esc(t.contact || "No contact")} · ${esc(t.contactType || "Unspecified")}</p><p>Last contact: ${esc(t.lastFollow || "Not recorded")} · Next: ${esc(t.nextFollow || "Not scheduled")}</p>${t.lastFollow ? `<p>Days since contact: ${Math.max(0, Math.round((Date.parse(today()) - Date.parse(t.lastFollow)) / 86400000))}</p>` : ""}${t.nextFollow && t.nextFollow <= today() ? '<p class="notice">Follow-up due</p>' : ""}<button data-follow="${esc(t.id)}">Record follow-up</button><details><summary>History (${t.followHistory?.length || 0})</summary>${(t.followHistory || []).map((h) => `<p>${esc(h.at)} — ${esc(h.note)}</p>`).join("")}</details></article>`,
+            )
+            .join("") || "<p>No matching follow-ups.</p>"
+        : viewMode === "board"
+          ? `<div class="board">${statuses
+              .map(
+                (st) =>
+                  `<section><h3>${st}</h3>${ts
+                    .filter((t) => t.status === st)
+                    .map(
+                      (t) =>
+                        `<article class="boardcard"><button data-edit="${esc(t.id)}">${esc(t.title)}</button><select data-move="${esc(t.id)}" aria-label="Change status">${statuses.map((x) => `<option ${x === st ? "selected" : ""}>${x}</option>`).join("")}</select></article>`,
+                    )
+                    .join("")}</section>`,
+              )
+              .join("")}</div>`
+          : rows(ts)
+    }</section>`;
+  } else if (page === "Calendar") {
+    const first = new Date(month.getFullYear(), month.getMonth(), 1),
+      count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(),
+      week = new Date(month);
+    week.setDate(week.getDate() - ((week.getDay() + 6) % 7));
+    const days =
+      calendarMode === "month"
+        ? Array.from(
+            { length: count },
+            (_, i) => new Date(first.getFullYear(), first.getMonth(), i + 1),
+          )
+        : calendarMode === "week"
+          ? Array.from({ length: 7 }, (_, i) => shift(week, i))
+          : [month];
+    body = `<section class="panel"><div class="toolbar">${["month", "week", "day"].map((x) => `<button data-cal="${x}" class="${calendarMode === x ? "primary" : ""}">${x}</button>`).join("")}<button id="calToday">Today</button></div><div class="line"><button data-month="-1">‹</button><h2>${month.toLocaleDateString("en", calendarMode === "month" ? { month: "long", year: "numeric" } : { dateStyle: "medium" })}</h2><button data-month="1">›</button></div><div class="${calendarMode === "day" ? "daylist" : "calendar"}">${calendarMode === "day" ? "" : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => `<small>${x}</small>`).join("")}${calendarMode === "month" ? "<div></div>".repeat((first.getDay() + 6) % 7) : ""}${days
+      .map((x) => {
+        const d = date(x);
+        return `<div class="day ${d === today() ? "today" : ""} ${workday(x) ? "" : "restday"}" data-drop-date="${d}"><strong>${x.getDate()}</strong>${holiday(d) ? `<small class="holiday">${holiday(d)}</small>` : ""}${visible
+          .filter((t) => t.date === d || t.due === d || t.nextFollow === d)
+          .map(
+            (t) =>
+              `<button class="calendar-task" draggable="true" data-drag="${esc(t.id)}" data-edit="${esc(t.id)}">${t.due === d ? "⚑ " : t.nextFollow === d ? "↗ " : ""}${esc(t.title)}</button>`,
+          )
+          .join("")}${(state.entries || [])
+          .filter((e) => e.day === d)
+          .map(
+            (e) =>
+              `<button class="calendar-task event" data-entry="${esc(e.id)}">${esc(e.kind)} · ${esc(e.title)}</button>`,
+          )
+          .join("")}</div>`;
+      })
+      .join(
+        "",
+      )}</div><p class="muted">⚑ Deadline · Drag to change planned date only. Fixed-date KL holidays only; other holidays pending.</p></section>`;
+  } else if (page === "Projects") {
+    body = `<button id="newProject">+ ${tr("New project", "新增项目")}</button><div class="cards">${state.projects
+      .map((p) => {
+        const ts = visible.filter(
+            (t) => t.project === p.id && t.status !== "Cancelled",
+          ),
+          n = ts.filter((t) => t.status === "Completed").length;
+        return `<section class="panel"><h2>${esc(p.name)}</h2><button data-project-detail="${esc(p.id)}">Project details</button><p class="muted">${ts.filter((t) => active(t) && t.due && t.due < today()).length} overdue · ${p.risks?.filter((r) => !r.resolved).length || 0} open risks</p><p>${n}/${ts.length} tasks</p><div class="progress"><b style="width:${ts.length ? (n / ts.length) * 100 : 0}%"></b></div>${rows(ts)}</section>`;
+      })
+      .join("")}</div>`;
+  } else if (page === "Project detail") {
+    const p = state.projects.find((x) => x.id === projectDetail);
+    body = p
+      ? `<section class="panel"><button data-page="Projects">← Projects</button><h2>${esc(p.name)}</h2><button id="editProject">Edit project</button><p>${esc(p.description)}</p><p>${esc(p.start || "No start")} — ${esc(p.due || "No deadline")}</p><h3>Modules</h3>${(p.modules || []).map((m) => `<p>${esc(m)}</p>${rows(visible.filter((t) => t.project === p.id && t.module === m))}`).join("")}<h3>Milestones</h3>${(p.milestones || []).map((m, i) => `<label class="checkline"><input type="checkbox" data-milestone="${i}" ${m.done ? "checked" : ""}>${esc(m.title)} · ${esc(m.due)}</label>`).join("")}<button id="addMilestone">+ Milestone</button>${riskPanel(p)}<h3>All project tasks</h3>${rows(visible.filter((t) => t.project === p.id))}</section>`
+      : "Project not found";
+  } else if (page === "Search") {
+    body = globalSearch();
+  } else if (page === "Timeline") {
+    body = timeline();
+  } else if (page === "More") {
+    body = `<div class="cards">${extra.map((x) => `<button class="tile" data-page="${x}">${tr(x, labels[x] || x)}</button>`).join("")}</div>`;
+  } else if (page === "Trash" || page === "Archive") {
+    body = `<section class="panel">${
+      state.tasks
+        .filter((t) =>
+          page === "Trash" ? t.deleted : t.archived && !t.deleted,
+        )
+        .map(
+          (t) =>
+            `<div class="task"><span>${esc(t.title)}</span><button data-restore="${esc(t.id)}">Restore</button></div>`,
+        )
+        .join("") || '<p class="muted">Nothing here yet.</p>'
+    }</section>`;
+  } else if (page === "Notifications") {
+    body = reminderPanel();
+  } else if (page === "Settings") {
+    body = `<section class="panel form"><label>Language / 语言<select id="lang"><option value="en" ${state.lang === "en" ? "selected" : ""}>English</option><option value="cn" ${state.lang === "cn" ? "selected" : ""}>简体中文</option></select></label><label><span>Dark appearance <input id="dark" type="checkbox" ${state.dark ? "checked" : ""}></span></label><p>Holiday region: Kuala Lumpur · fixed-date holidays only</p><label class="checkline"><input id="rollover" type="checkbox" ${state.rollover ? "checked" : ""}> Automatically move overdue planned tasks to next workday</label><div class="toolbar">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((x, i) => `<label class="checkline"><input type="checkbox" data-workday="${i}" ${(state.workdays || [1, 2, 3, 4, 5]).includes(i) ? "checked" : ""}>${x}</label>`).join("")}</div>${advancedSettings()}<p>Changes are stored locally first.</p><button id="export">Export local JSON backup</button><label>Restore backup<input type="file" id="import" accept="application/json"></label></section>`;
+  } else if (
+    ["Meetings", "Notes", "Glossary", "Reports", "AI Assistant"].includes(page)
+  ) {
+    body = workspace(page);
+  } else if (page === "Analytics") {
+    body = `<div class="cards"><div class="tile">Total<strong>${visible.length}</strong></div><div class="tile">Overdue<strong>${pending.filter((t) => t.due && t.due < today()).length}</strong></div><div class="tile">Follow-ups due<strong>${pending.filter((t) => t.nextFollow && t.nextFollow <= today()).length}</strong></div><div class="tile">Completed<strong>${completed.length}</strong></div></div><section class="panel"><h2>Last 28 days</h2><div class="heatmap">${Array.from(
+      { length: 28 },
+      (_, i) => {
+        const d = date(shift(new Date(), i - 27)),
+          n = state.tasks.filter((t) => !t.deleted && t.completed === d).length;
+        return `<span title="${d}: ${n}" style="--intensity:${Math.min(1, n / 5)}">${n}</span>`;
+      },
+    ).join("")}</div><h2>Project completion</h2>${state.projects
+      .map((p) => {
+        const ts = state.tasks.filter(
+            (t) => !t.deleted && t.project === p.id && t.status !== "Cancelled",
+          ),
+          n = ts.filter((t) => t.status === "Completed").length;
+        return `<p>${esc(p.name)} · ${n}/${ts.length}</p><div class="progress"><b style="width:${ts.length ? (n / ts.length) * 100 : 0}%"></b></div>`;
+      })
+      .join("")}</section>`;
+  } else {
+    body = `<section class="panel"><h2>${esc(page)}</h2><p class="notice">Planned module — not implemented in v0.9.0.</p></section>`;
+  }
+  app.innerHTML = `<aside><div class="brand">myWork ✦</div><p class="muted">Personal workspace</p>${[
+    ...nav.slice(0, 4),
+    ...extra,
+  ]
+    .filter((x) => !state.hiddenNav?.includes(x))
+    .map(
+      (x) =>
+        `<button data-page="${x}" class="${page === x ? "active" : ""}">${tr(x, labels[x] || x)}</button>`,
+    )
+    .join(
+      "",
+    )}<small>v1.0.0</small></aside><main><div class="top"><div><small>myWork / ${tr(page, labels[page] || page)}</small><h1>${page === "Home" ? tr("Make today count ✨", "让今天更有收获 ✨") : tr(page, labels[page] || page)}</h1></div><button data-page="Notifications" aria-label="Notifications">🔔 ${reminders().length}</button><button data-page="Search" aria-label="Global search">⌕ Search</button><button class="primary" id="add">+ ${tr("New task", "新增任务")}</button></div>${storageError ? '<p class="notice">Storage failed. Export a backup before closing.</p>' : ""}<div class="connection"><span>● Local first</span><small id="connectionStatus">${esc(cloudMessage)}</small></div>${body}</main><nav class="bottom">${nav
+    .filter((x) => !state.hiddenNav?.includes(x))
+    .map(
+      (x) =>
+        `<button data-page="${x}" class="${page === x ? "active" : ""}">${tr(x, labels[x] || x)}</button>`,
+    )
+    .join("")}</nav><dialog id="modal"></dialog>`;
+}
+function modal(task?: Task) {
+  const d = document.querySelector<HTMLDialogElement>("#modal")!;
+  d.innerHTML = `<form class="form" id="taskForm"><h2>${task ? "Edit task" : "New task"}</h2><label>Title<input name="title" required maxlength="250" value="${esc(task?.title)}"></label><label>Description<textarea name="description" rows="3">${esc(task?.description)}</textarea></label><div class="field-grid"><label>Start date<input type="date" name="start" value="${esc(task?.start)}"></label><label>Due date<input type="date" name="due" value="${esc(task?.due)}"></label></div><label>Planned date<input name="date" type="date" value="${esc(task?.date ?? today())}"></label><label>Time<input type="time" name="time" value="${esc(task?.time)}"></label><label>Status<select name="status">${statuses.map((s) => `<option ${s === (task?.status || "To Do") ? "selected" : ""}>${s}</option>`).join("")}</select></label><label>Project<select name="project"><option value="">None</option>${state.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === task?.project ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><label>Priority<select name="priority">${["Urgent", "High", "Medium", "Low"].map((s) => `<option ${s === (task?.priority || "Medium") ? "selected" : ""}>${s}</option>`).join("")}</select></label><details><summary>More task details</summary><label>Repeat<select name="repeat">${["None", "Daily", "Weekly", "Monthly"].map((x) => `<option ${x === (task?.repeat || "None") ? "selected" : ""}>${x}</option>`).join("")}</select></label><label>Collection<select name="bucket">${["", "Inbox", "Someday"].map((x) => `<option value="${x}" ${x === (task?.bucket || "") ? "selected" : ""}>${x || "Regular"}</option>`).join("")}</select></label><label>Project module<input name="module" value="${esc(task?.module)}" list="modules"><datalist id="modules">${state.projects
+    .flatMap((p) => p.modules || [])
+    .map((m) => `<option value="${esc(m)}">`)
+    .join(
+      "",
+    )}</datalist></label><label class="checkline"><input type="checkbox" name="focus" ${task?.focus === today() ? "checked" : ""}> Today's Top 3</label><label>Tags (comma separated)<input name="tags" value="${esc(task?.tags)}"></label><label>Contact<input name="contact" value="${esc(task?.contact)}"></label><label>Contact type<select name="contactType">${["Client", "Manager", "Colleague", "Other department"].map((x) => `<option ${task?.contactType === x ? "selected" : ""}>${x}</option>`).join("")}</select></label><label>Last contact<input type="date" name="lastFollow" value="${esc(task?.lastFollow)}"></label><label>Promised delivery<input type="date" name="promised" value="${esc(task?.promised)}"></label><label>Next follow-up<input type="date" name="nextFollow" value="${esc(task?.nextFollow)}"></label><label>Checklist (one item per line)<textarea name="checklist" rows="3">${esc(task?.checklist?.map((x) => x.text).join("\n"))}</textarea></label></details>${task?.checklist?.length ? `<fieldset><legend>Checklist progress</legend>${task.checklist.map((x, i) => `<label class="checkline"><input type="checkbox" name="check${i}" ${x.done ? "checked" : ""}>${esc(x.text)}</label>`).join("")}</fieldset>` : ""}<label><span><input type="checkbox" name="private" ${task?.private ? "checked" : ""}> Confidential · local only</span></label><div class="form-actions">${task ? '<button type="button" class="danger" id="delete">Delete</button><button type="button" id="archive">Archive</button><button type="button" id="duplicate">Duplicate</button>' : ""}<span class="spacer"></span><button type="button" id="cancel">Cancel</button><button class="primary">Save</button></div></form>`;
+  d.showModal();
+  d.querySelector("#cancel")!.addEventListener("click", () => d.close());
+  d.querySelector("#delete")?.addEventListener("click", () => {
+    if (task) {
+      task.deleted = true;
+      save();
+      toast("Moved to Trash");
+    }
+  });
+  d.querySelector("#duplicate")?.addEventListener("click", () => {
+    if (task) {
+      const copy = structuredClone(task);
+      Object.assign(copy, {
+        id: crypto.randomUUID(),
+        title: task.title + " (copy)",
+        nextCreated: false,
+        created: new Date().toISOString(),
+        status: "To Do",
+        completed: undefined,
+        focus: undefined,
+        history: [],
+        followHistory: [],
+        deleted: false,
+        archived: false,
+      });
+      state.tasks.push(copy);
+      save();
+      toast("Task duplicated");
+    }
+  });
+  d.querySelector("#archive")?.addEventListener("click", () => {
+    if (task) {
+      task.archived = true;
+      save();
+      toast("Task archived");
+    }
+  });
+  d.querySelector("form")!.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target as HTMLFormElement),
+      title = String(f.get("title")).trim();
+    if (!title) return;
+    const status = f.get("status") as Status;
+    const start = String(f.get("start")),
+      due = String(f.get("due"));
+    if (start && due && start > due) {
+      const input = d.querySelector<HTMLInputElement>("[name=due]")!;
+      input.setCustomValidity("Due date must be on or after start date");
+      input.reportValidity();
+      input.oninput = () => input.setCustomValidity("");
+      return;
+    }
+    if (
+      f.has("focus") &&
+      state.tasks.filter(
+        (x) =>
+          x.id !== task?.id && !x.deleted && !x.archived && x.focus === today(),
+      ).length >= 3
+    ) {
+      toast("Top 3 is full");
+      return;
+    }
+    const t: Task = {
+      ...task,
+      repeat: String(f.get("repeat")),
+      bucket: String(f.get("bucket")),
+      module: String(f.get("module")),
+      focus: f.has("focus") ? today() : undefined,
+      description: String(f.get("description")),
+      start,
+      due,
+      time: String(f.get("time")),
+      tags: String(f.get("tags")),
+      contact: String(f.get("contact")),
+      nextFollow: String(f.get("nextFollow")),
+      lastFollow: String(f.get("lastFollow")),
+      contactType: String(f.get("contactType")),
+      promised: String(f.get("promised")),
+      checklist: String(f.get("checklist"))
+        .split("\n")
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .map((text) => ({
+          text,
+          done: !!task?.checklist?.some(
+            (x, i) => x.text === text && f.has("check" + i),
+          ),
+        })),
+      history: [
+        ...(task?.history || []),
+        { at: new Date().toISOString(), action: task ? "Edited" : "Created" },
+      ],
+      id: task?.id || crypto.randomUUID(),
+      title,
+      date: String(f.get("date")),
+      status,
+      project: String(f.get("project")),
+      priority: String(f.get("priority")),
+      private: f.has("private"),
+      created: task?.created || new Date().toISOString(),
+      completed:
+        status === "Completed" ? task?.completed || today() : undefined,
+    };
+    state.tasks = task
+      ? state.tasks.map((x) => (x.id === t.id ? t : x))
+      : [...state.tasks, t];
+    save();
+    toast(task ? "Task updated" : "Task created");
+  });
+}
+app.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest("button");
+  if (!b) return;
+  if (b.dataset.bucket) {
+    bucket = b.dataset.bucket === "all" ? "" : b.dataset.bucket;
+    render();
+  } else if (b.id === "switchView") {
+    viewMode = viewMode === "list" ? "board" : "list";
+    render();
+  } else if (b.id === "saveView") {
+    simpleDialog("Save view", "Name", (name) => {
+      (state.views ??= []).push({
+        name,
+        values: [
+          filter,
+          query,
+          projectFilter,
+          priorityFilter,
+          dateFilter,
+          contactFilter,
+          sort,
+          bucket,
+          viewMode,
+        ],
+      });
+      save();
+    });
+  } else if (b.dataset.view !== undefined) {
+    const v = state.views?.[Number(b.dataset.view)];
+    if (v) {
+      [
+        filter,
+        query,
+        projectFilter,
+        priorityFilter,
+        dateFilter,
+        contactFilter,
+        sort,
+        bucket,
+        viewMode,
+      ] = v.values;
+      render();
+    }
+  } else if (b.dataset.removeView !== undefined) {
+    state.views?.splice(Number(b.dataset.removeView), 1);
+    save();
+  } else if (b.id === "bulkComplete" || b.id === "bulkTrash") {
+    for (const t of state.tasks.filter(
+      (t) => selected.has(t.id) && !t.deleted && !t.archived,
+    )) {
+      if (b.id === "bulkTrash") t.deleted = true;
+      else {
+        t.status = "Completed";
+        t.completed = t.completed || today();
+      }
+    }
+    selected.clear();
+    save();
+    toast("Tasks updated");
+  } else if (b.dataset.projectDetail) {
+    projectDetail = b.dataset.projectDetail;
+    page = "Project detail";
+    render();
+  } else if (b.id === "editProject" || b.id === "addMilestone") {
+    const p = state.projects.find((x) => x.id === projectDetail);
+    if (!p) return;
+    const d = document.querySelector<HTMLDialogElement>("#modal")!;
+    const milestone = b.id === "addMilestone";
+    d.innerHTML = `<form class="form"><h2>${milestone ? "New milestone" : "Edit project"}</h2><label>Name<input name="name" required value="${milestone ? "" : esc(p.name)}"></label>${milestone ? "" : `<label>Description<textarea name="description">${esc(p.description)}</textarea></label><label>Modules (one per line)<textarea name="modules">${esc((p.modules || []).join("\n"))}</textarea></label><label>Start<input type="date" name="start" value="${esc(p.start)}"></label>`}<label>Due<input type="date" name="due" value="${milestone ? "" : esc(p.due)}"></label><div class="form-actions"><button type="button" id="closeProject">Cancel</button><button class="primary">Save</button></div></form>`;
+    d.showModal();
+    d.querySelector("#closeProject")!.addEventListener("click", () =>
+      d.close(),
+    );
+    d.querySelector("form")!.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target as HTMLFormElement),
+        name = String(f.get("name")).trim(),
+        due = String(f.get("due"));
+      if (!name) return;
+      if (milestone)
+        (p.milestones ??= []).push({ title: name, due, done: false });
+      else
+        Object.assign(p, {
+          name,
+          due,
+          start: String(f.get("start")),
+          description: String(f.get("description")),
+          modules: [
+            ...new Set(
+              String(f.get("modules"))
+                .split("\n")
+                .map((x) => x.trim())
+                .filter(Boolean),
+            ),
+          ],
+        });
+      save();
+    });
+  } else if (b.id === "resetFilters") {
+    filter = "All";
+    query = projectFilter = priorityFilter = dateFilter = contactFilter = "";
+    sort = "smart";
+    bucket = "";
+    render();
+  } else if (b.id === "overdueFilter") {
+    dateFilter = "overdue";
+    render();
+  } else if (b.dataset.follow) {
+    const t = state.tasks.find((x) => x.id === b.dataset.follow);
+    if (!t) return;
+    const d = document.querySelector<HTMLDialogElement>("#modal")!;
+    d.innerHTML = `<form class="form"><h2>Record follow-up</h2><label>Contact date<input name="at" type="date" required value="${today()}"></label><label>Notes<textarea name="note" required></textarea></label><label>Next follow-up<input name="next" type="date" value="${esc(t.nextFollow)}"></label><div class="form-actions"><button type="button" id="closeFollow">Cancel</button><button class="primary">Save</button></div></form>`;
+    d.showModal();
+    d.querySelector("#closeFollow")!.addEventListener("click", () => d.close());
+    d.querySelector("form")!.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target as HTMLFormElement);
+      t.lastFollow = String(f.get("at"));
+      t.nextFollow = String(f.get("next"));
+      (t.followHistory ??= []).push({
+        at: t.lastFollow,
+        note: String(f.get("note")),
+      });
+      save();
+      toast("Follow-up recorded");
+    });
+  } else if (b.dataset.restore) {
+    const t = state.tasks.find((x) => x.id === b.dataset.restore);
+    if (t) {
+      t.deleted = false;
+      t.archived = false;
+      save();
+      toast("Task restored");
+    }
+  } else if (b.dataset.page) {
+    page = b.dataset.page;
+    render();
+  } else if (b.id === "add") modal();
+  else if (b.dataset.edit)
+    modal(state.tasks.find((t) => t.id === b.dataset.edit));
+  else if (b.dataset.month) {
+    month =
+      calendarMode === "month"
+        ? new Date(
+            month.getFullYear(),
+            month.getMonth() + Number(b.dataset.month),
+            1,
+          )
+        : shift(
+            month,
+            Number(b.dataset.month) * (calendarMode === "week" ? 7 : 1),
+          );
+    render();
+  } else if (b.id === "newProject") {
+    const d = document.querySelector<HTMLDialogElement>("#modal")!;
+    d.innerHTML =
+      '<form class="form"><h2>New project</h2><label>Project name<input name="name" required maxlength="100"></label><div class="form-actions"><button type="button" id="cancelProject">Cancel</button><button class="primary">Create</button></div></form>';
+    d.showModal();
+    d.querySelector("#cancelProject")!.addEventListener("click", () =>
+      d.close(),
+    );
+    d.querySelector("form")!.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = String(
+        new FormData(e.target as HTMLFormElement).get("name"),
+      ).trim();
+      if (name) {
+        state.projects.push({ id: crypto.randomUUID(), name });
+        save();
+        toast("Project created");
+      }
+    });
+  } else if (b.id === "export") {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify(state, null, 2)], { type: "application/json" }),
+    );
+    a.download = "mywork-backup.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+});
+app.addEventListener("change", async (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.dataset.select) {
+    if (el.checked) selected.add(el.dataset.select);
+    else selected.delete(el.dataset.select);
+    render();
+  } else if (el.dataset.move) {
+    const t = state.tasks.find((x) => x.id === el.dataset.move);
+    if (t) {
+      t.status = el.value as Status;
+      t.completed =
+        t.status === "Completed" ? t.completed || today() : undefined;
+      save();
+    }
+  } else if (el.dataset.milestone !== undefined) {
+    const m = state.projects.find((x) => x.id === projectDetail)?.milestones?.[
+      Number(el.dataset.milestone)
+    ];
+    if (m) {
+      m.done = el.checked;
+      save();
+    }
+  } else if (el.dataset.toggle) {
+    const t = state.tasks.find((x) => x.id === el.dataset.toggle);
+    if (t) {
+      t.status = el.checked ? "Completed" : "To Do";
+      t.completed = el.checked ? today() : undefined;
+      save();
+      toast(el.checked ? "Task completed" : "Task reopened");
+    }
+  } else if (
+    [
+      "projectFilter",
+      "priorityFilter",
+      "dateFilter",
+      "contactFilter",
+      "sort",
+    ].includes(el.id)
+  ) {
+    if (el.id === "projectFilter") projectFilter = el.value;
+    if (el.id === "priorityFilter") priorityFilter = el.value;
+    if (el.id === "dateFilter") dateFilter = el.value;
+    if (el.id === "contactFilter") contactFilter = el.value;
+    if (el.id === "sort") sort = el.value;
+    render();
+  } else if (el.id === "filter") {
+    filter = el.value;
+    render();
+  } else if (el.id === "lang") {
+    state.lang = el.value as State["lang"];
+    save();
+  } else if (el.id === "dark") {
+    state.dark = el.checked;
+    save();
+  } else if (el.id === "import" && el.files?.[0]) {
+    try {
+      const x = JSON.parse(await el.files[0].text());
+      if (
+        x.version !== 1 ||
+        !Array.isArray(x.tasks) ||
+        !Array.isArray(x.projects) ||
+        !x.tasks.every(
+          (t: Task) =>
+            typeof t.id === "string" &&
+            typeof t.title === "string" &&
+            statuses.includes(t.status),
+        ) ||
+        !x.projects.every(
+          (p: Project) =>
+            typeof p.id === "string" && typeof p.name === "string",
+        ) ||
+        !["en", "cn"].includes(x.lang) ||
+        typeof x.dark !== "boolean"
+      )
+        throw Error();
+      if (
+        confirm("Replace current local data with this backup? Sync will pause.")
+      ) {
+        localStorage.removeItem(autoKey);
+        state = x;
+        save();
+      }
+    } catch {
+      alert("Invalid backup file");
+    }
+  }
+});
+app.addEventListener("submit", (e) => {
+  if ((e.target as HTMLElement).id === "searchForm") {
+    e.preventDefault();
+    query = String(new FormData(e.target as HTMLFormElement).get("q"));
+    render();
+  }
+});
+function shift(d: Date, n: number) {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+function holiday(d: string) {
+  return (
+    (
+      {
+        "01-01": "New Year",
+        "02-01": "Federal Territory Day",
+        "05-01": "Labour Day",
+        "08-31": "National Day",
+        "09-16": "Malaysia Day",
+        "12-25": "Christmas",
+      } as Record<string, string>
+    )[d.slice(5)] || ""
+  );
+}
+function workday(d: Date) {
+  return (
+    (state.workdays || [1, 2, 3, 4, 5]).includes(d.getDay()) &&
+    !holiday(date(d))
+  );
+}
+function automate() {
+  for (const t of [...state.tasks]) {
+    if (t.deleted || t.archived) continue;
+    if (
+      t.status === "Completed" &&
+      t.repeat &&
+      t.repeat !== "None" &&
+      !t.nextCreated &&
+      t.date
+    ) {
+      const base = new Date(t.date + "T12:00:00"),
+        next =
+          t.repeat === "Monthly"
+            ? new Date(
+                base.getFullYear(),
+                base.getMonth() + 1,
+                Math.min(
+                  base.getDate(),
+                  new Date(
+                    base.getFullYear(),
+                    base.getMonth() + 2,
+                    0,
+                  ).getDate(),
+                ),
+              )
+            : shift(base, t.repeat === "Weekly" ? 7 : 1);
+      if (!Number.isFinite(+next)) continue;
+      const delta = Math.round(
+        (Date.parse(date(next)) - Date.parse(t.date)) / 86400000,
+      );
+      const move = (v?: string) =>
+        v ? date(shift(new Date(v + "T12:00:00"), delta)) : v;
+      t.nextCreated = true;
+      state.tasks.push({
+        ...structuredClone(t),
+        id: crypto.randomUUID(),
+        date: date(next),
+        start: move(t.start),
+        due: move(t.due),
+        status: "To Do",
+        created: new Date().toISOString(),
+        completed: undefined,
+        nextCreated: false,
+        focus: undefined,
+        followHistory: [],
+        history: [],
+        lastFollow: undefined,
+        nextFollow: undefined,
+        promised: undefined,
+        checklist: t.checklist?.map((x) => ({ ...x, done: false })),
+      });
+    }
+    if (
+      state.rollover &&
+      active(t) &&
+      t.date &&
+      t.date < today() &&
+      (!t.bucket || t.bucket === "Regular") &&
+      ["To Do", "In Progress"].includes(t.status)
+    ) {
+      let d = new Date();
+      for (let i = 0; i < 14; i++, d = shift(d, 1)) {
+        if (workday(d)) {
+          t.date = date(d);
+          break;
+        }
+      }
+    }
+  }
+}
+function simpleDialog(title: string, label: string, fn: (v: string) => void) {
+  const d = document.querySelector<HTMLDialogElement>("#modal")!;
+  d.innerHTML = `<form class="form"><h2>${esc(title)}</h2><label>${esc(label)}<input name="value" required></label><div class="form-actions"><button type="button" id="simpleCancel">Cancel</button><button class="primary">Save</button></div></form>`;
+  d.showModal();
+  d.querySelector("#simpleCancel")!.addEventListener("click", () => d.close());
+  d.querySelector("form")!.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = String(
+      new FormData(e.target as HTMLFormElement).get("value"),
+    ).trim();
+    if (v) fn(v);
+  });
+}
+function report() {
+  const start =
+    reportPeriod === "day"
+      ? today()
+      : date(shift(new Date(), -((new Date().getDay() + 6) % 7)));
+  const ts = state.tasks.filter((t) => !t.deleted && !t.private);
+  return [
+    reportPeriod === "day" ? "Daily report" : "Weekly report",
+    `Period: ${start} — ${today()}`,
+    "",
+    "Completed:",
+    ...ts
+      .filter(
+        (t) =>
+          t.completed &&
+          t.completed >= start &&
+          t.completed <= today() &&
+          t.status === "Completed",
+      )
+      .map((t) => "- " + t.title),
+    "",
+    "In progress:",
+    ...ts
+      .filter((t) => !t.archived && t.status === "In Progress")
+      .map((t) => "- " + t.title),
+    "",
+    "Waiting / pending:",
+    ...ts
+      .filter(
+        (t) =>
+          !t.archived && ["Waiting", "Pending Confirmation"].includes(t.status),
+      )
+      .map((t) => "- " + t.title),
+    "",
+    "Follow-ups due:",
+    ...ts
+      .filter(
+        (t) =>
+          active(t) && !t.archived && t.nextFollow && t.nextFollow <= today(),
+      )
+      .map((t) => "- " + t.title + " · " + t.nextFollow),
+    "Meetings and notes:",
+    ...(state.entries || [])
+      .filter(
+        (x) =>
+          x.private === false &&
+          x.day >= start &&
+          x.day <= today() &&
+          x.kind !== "Glossary",
+      )
+      .map((x) => "- " + x.title),
+    "Next steps:",
+    ...ts
+      .filter((t) => !t.archived && t.status === "To Do")
+      .map((t) => "- " + t.title),
+  ].join("\n");
+}
+function workspace(kind: string) {
+  if (kind === "Reports" || kind === "AI Assistant") {
+    const content = kind === "Reports" ? formattedReport() : aiPrompt();
+    return `<section class="panel form"><div class="toolbar"><button data-period="day">Daily</button><button data-period="week">Weekly</button></div>${kind === "Reports" ? `<label>Report language<select id="reportLang"><option value="en">English</option><option value="cn" ${state.reportLang === "cn" ? "selected" : ""}>中文</option></select></label>` : ""}<p class="muted">Confidential tasks excluded. ${kind === "AI Assistant" ? "Free prompt mode — no API call." : "Review before sharing."}</p><textarea id="reportText" rows="16">${esc(content)}</textarea><button id="copyReport" class="primary">Copy text</button>${kind === "AI Assistant" ? '<a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a>' : ""}</section>`;
+  }
+  const entries = (state.entries || [])
+    .filter(
+      (x) =>
+        x.kind === kind &&
+        [x.title, x.extra]
+          .join(" ")
+          .toLowerCase()
+          .includes(entryQuery.toLowerCase()),
+    )
+    .sort((a, b) => Number(b.favorite) - Number(a.favorite));
+  return `<section class="panel"><div class="toolbar"><button id="newEntry" class="primary">+ New ${kind === "Glossary" ? "term" : kind === "Meetings" ? "meeting" : "note"}</button></div><form id="entrySearch" class="searchbar"><input name="q" value="${esc(entryQuery)}" placeholder="Search titles"><button>Search</button></form>${entries.map((x) => `<article class="followcard"><div class="line"><strong>${x.favorite ? "★ " : ""}${esc(x.title)}</strong><button data-entry="${esc(x.id)}">Edit</button></div><small>${esc(x.day)} ${x.private ? "· 🔒 Local only" : ""} ${esc(state.projects.find((p) => p.id === x.project)?.name)}</small><p class="prewrap">${esc(x.extra)}</p><div class="prewrap">${x.kind === "Notes" ? markdown(x.body) : esc(x.body)}</div></article>`).join("") || '<p class="muted">Nothing here yet.</p>'}</section>`;
+}
+function entryModal(x?: Entry) {
+  const d = document.querySelector<HTMLDialogElement>("#modal")!,
+    kind = x?.kind || page;
+  d.innerHTML = `<form class="form"><h2>${x ? "Edit" : "New"} ${esc(kind)}</h2><label>${kind === "Glossary" ? "Term" : "Title"}<input name="title" required value="${esc(x?.title)}"></label><label>${kind === "Meetings" ? "Participants" : kind === "Glossary" ? "Chinese / English equivalent" : "Category"}<input name="extra" value="${esc(x?.extra)}"></label><label>Date<input type="date" name="day" value="${esc(x?.day || today())}"></label><label>Project<select name="project"><option value="">None</option>${state.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === x?.project ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><label>${kind === "Meetings" ? "Agenda / minutes / decisions" : kind === "Glossary" ? "Definition" : "Markdown source"}<textarea name="body" rows="8">${esc(x?.body)}</textarea></label>${kind === "Meetings" ? '<label>New action items (one per line, assigned to me)<textarea name="actions"></textarea></label>' : ""}<label class="checkline"><input name="private" type="checkbox" ${x?.private ? "checked" : ""}> Confidential</label><label class="checkline"><input name="favorite" type="checkbox" ${x?.favorite ? "checked" : ""}> Favorite</label><div class="form-actions">${x ? '<button type="button" id="deleteEntry" class="danger">Delete</button>' : ""}<button type="button" id="cancelEntry">Cancel</button><button class="primary">Save</button></div></form>`;
+  d.showModal();
+  d.querySelector("#cancelEntry")!.addEventListener("click", () => d.close());
+  d.querySelector("#deleteEntry")?.addEventListener("click", () => {
+    if (confirm("Delete this record?")) {
+      state.entries = state.entries?.filter((y) => y.id !== x?.id);
+      save();
+    }
+  });
+  d.querySelector("form")!.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target as HTMLFormElement),
+      v = (k: string) => String(f.get(k) || "").trim();
+    if (!v("title")) return;
+    const item: Entry = {
+      id: x?.id || crypto.randomUUID(),
+      kind,
+      title: v("title"),
+      extra: v("extra"),
+      day: v("day"),
+      project: v("project"),
+      body: v("body"),
+      private: f.has("private"),
+      favorite: f.has("favorite"),
+    };
+    state.entries = [
+      ...(state.entries || []).filter((y) => y.id !== item.id),
+      item,
+    ];
+    if (item.private)
+      for (const t of state.tasks)
+        if (t.description === "Meeting: " + item.id) t.private = true;
+    for (const title of v("actions")
+      .split("\n")
+      .map((z) => z.trim())
+      .filter(Boolean)) {
+      if (
+        !state.tasks.some(
+          (t) => t.description === "Meeting: " + item.id && t.title === title,
+        )
+      )
+        state.tasks.push({
+          id: crypto.randomUUID(),
+          title,
+          description: "Meeting: " + item.id,
+          date: today(),
+          status: "To Do",
+          project: item.project,
+          priority: "Medium",
+          private: item.private,
+          created: new Date().toISOString(),
+        });
+    }
+    save();
+    toast("Record saved");
+  });
+}
+app.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest("button");
+  if (!b) return;
+  if (b.dataset.cal) {
+    calendarMode = b.dataset.cal;
+    render();
+  } else if (b.id === "calToday") {
+    month = new Date();
+    render();
+  } else if (b.dataset.period) {
+    reportPeriod = b.dataset.period;
+    render();
+  } else if (b.id === "newEntry") entryModal();
+  else if (b.dataset.entry)
+    entryModal(state.entries?.find((x) => x.id === b.dataset.entry));
+  else if (b.id === "copyReport") {
+    const el = document.querySelector<HTMLTextAreaElement>("#reportText")!;
+    el.select();
+    if (navigator.clipboard)
+      navigator.clipboard
+        .writeText(el.value)
+        .then(() => toast("Copied"))
+        .catch(() => toast("Select and copy the text manually"));
+    else toast("Select and copy the text manually");
+  }
+});
+app.addEventListener("submit", (e) => {
+  if ((e.target as HTMLElement).id === "entrySearch") {
+    e.preventDefault();
+    entryQuery = String(new FormData(e.target as HTMLFormElement).get("q"));
+    render();
+  }
+});
+app.addEventListener("change", (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.id === "rollover") {
+    state.rollover = el.checked;
+    save();
+  } else if (el.dataset.workday !== undefined) {
+    const days = new Set(state.workdays || [1, 2, 3, 4, 5]);
+    if (el.checked) days.add(+el.dataset.workday);
+    else days.delete(+el.dataset.workday);
+    if (!days.size) {
+      toast("Keep at least one workday");
+      render();
+      return;
+    }
+    state.workdays = [...days];
+    save();
+  }
+});
+app.addEventListener("dragstart", (e) => {
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-drag]");
+  if (t) e.dataTransfer?.setData("text/plain", t.dataset.drag || "");
+});
+app.addEventListener("dragover", (e) => {
+  if ((e.target as HTMLElement).closest("[data-drop-date]")) e.preventDefault();
+});
+app.addEventListener("drop", (e) => {
+  const d = (e.target as HTMLElement).closest<HTMLElement>("[data-drop-date]");
+  if (!d) return;
+  e.preventDefault();
+  const t = state.tasks.find(
+    (t) => t.id === e.dataTransfer?.getData("text/plain"),
+  );
+  if (t) {
+    t.date = d.dataset.dropDate!;
+    save();
+    toast("Planned date updated");
+  }
+});
+function globalSearch() {
+  const q = globalQuery.trim().toLowerCase(),
+    match = (v: string) => !!q && v.toLowerCase().includes(q);
+  return `<section class="panel"><form id="globalSearch" class="searchbar"><input name="q" value="${esc(globalQuery)}" placeholder="Search tasks, projects, notes, meetings, terms"><button class="primary">Search</button></form><h3>Tasks</h3>${rows(state.tasks.filter((t) => !t.deleted && !t.archived && match([t.title, t.description, t.tags, t.contact].join(" "))))}<h3>Projects</h3>${
+    state.projects
+      .filter((p) => match(p.name + " " + (p.description || "")))
+      .map(
+        (p) =>
+          `<p><button data-project-detail="${esc(p.id)}">${esc(p.name)}</button></p>`,
+      )
+      .join("") || '<p class="muted">No matches</p>'
+  }<h3>Knowledge</h3>${
+    (state.entries || [])
+      .filter((x) => match(x.title + " " + x.extra))
+      .map(
+        (x) =>
+          `<p><button data-entry="${esc(x.id)}">${esc(x.title)}</button> · ${esc(x.kind)}</p>`,
+      )
+      .join("") || '<p class="muted">No matches</p>'
+  }</section>`;
+}
+function timeline() {
+  const ts = state.tasks
+    .filter((t) => !t.deleted && !t.archived && (t.start || t.date || t.due))
+    .sort((a, b) =>
+      (a.start || a.date || a.due || "").localeCompare(
+        b.start || b.date || b.due || "",
+      ),
+    );
+  return `<section class="panel"><h2>Task timeline</h2>${ts.map((t) => `<article class="timeline-item"><small>${esc(t.start || t.date || t.due)} → ${esc(t.due || t.date || t.start)}</small><div class="line"><strong>${esc(t.title)}</strong><button data-edit="${esc(t.id)}">Edit</button></div><small>${esc(t.status)}</small></article>`).join("") || "<p>No scheduled tasks.</p>"}</section>`;
+}
+function riskPanel(p: Project) {
+  return `<h3>Risks & issues</h3>${(p.risks || []).map((r, i) => `<div class="line"><label class="checkline"><input type="checkbox" data-risk="${i}" ${r.resolved ? "checked" : ""}>${esc(r.title)}</label><button data-risk-delete="${i}" aria-label="Delete risk">×</button></div>`).join("")}<button id="addRisk">+ Risk / issue</button>`;
+}
+function markdown(s: string) {
+  return esc(s)
+    .split("\n")
+    .map((l) => {
+      const m = l.match(/^(#{1,3}) (.*)$/);
+      return m
+        ? `<h${m[1].length + 2}>${m[2]}</h${m[1].length + 2}>`
+        : `<div>${l.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/^[-*] /, "• ") || "&nbsp;"}</div>`;
+    })
+    .join("");
+}
+function formattedReport() {
+  let r = report();
+  if (state.reportLang === "cn") {
+    const map: Record<string, string> = {
+      "Daily report": "日报",
+      "Weekly report": "周报",
+      "Completed:": "已完成：",
+      "In progress:": "进行中：",
+      "Waiting / pending:": "等待确认：",
+      "Meetings and notes:": "会议和笔记：",
+      "Follow-ups due:": "到期跟进：",
+      "Next steps:": "下一步：",
+    };
+    r = r
+      .split("\n")
+      .map((l) => map[l] || l)
+      .join("\n");
+  }
+  return state.reportTemplate
+    ? state.reportTemplate.replace(/\{report\}/g, r)
+    : r;
+}
+function advancedSettings() {
+  return `${cloudPanel()}${securityPanel()}<label>Accent theme<select id="theme">${["mixed", "lavender", "mint", "peach", "sky"].map((x) => `<option ${x === (state.theme || "mixed") ? "selected" : ""}>${x}</option>`).join("")}</select></label><label>Report template (use {report} to insert task summary)<textarea id="reportTemplate" rows="3">${esc(state.reportTemplate || "")}</textarea></label><button id="csvExport">Export non-confidential tasks CSV</button>`;
+}
+app.addEventListener("submit", (e) => {
+  if ((e.target as HTMLElement).id === "globalSearch") {
+    e.preventDefault();
+    globalQuery = String(new FormData(e.target as HTMLFormElement).get("q"));
+    render();
+  }
+});
+app.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest("button");
+  if (!b) return;
+  const p = state.projects.find((x) => x.id === projectDetail);
+  if (b.id === "addRisk" && p)
+    simpleDialog("New risk / issue", "Description", (v) => {
+      (p.risks ??= []).push({ title: v, resolved: false });
+      save();
+    });
+  else if (b.dataset.riskDelete !== undefined && p) {
+    p.risks?.splice(Number(b.dataset.riskDelete), 1);
+    save();
+  } else if (b.id === "csvExport") {
+    const cell = (v: unknown) =>
+      '"' +
+      String(v ?? "")
+        .replace(/^[=+\-@\t\r]/, "'$&")
+        .replace(/"/g, '""') +
+      '"';
+    const lines = [
+      ["Title", "Status", "Priority", "Planned", "Due"],
+      ...state.tasks
+        .filter((t) => !t.private && !t.deleted)
+        .map((t) => [t.title, t.status, t.priority, t.date, t.due]),
+    ]
+      .map((r) => r.map(cell).join(","))
+      .join("\r\n");
+    const url = URL.createObjectURL(
+      new Blob(["\ufeff", lines], { type: "text/csv;charset=utf-8" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "myWork-tasks.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+});
+app.addEventListener("change", (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.id === "theme") {
+    state.theme = el.value;
+    save();
+  } else if (el.id === "reportLang") {
+    state.reportLang = el.value;
+    save();
+  } else if (el.id === "reportTemplate") {
+    state.reportTemplate = el.value.includes("{report}") ? el.value : "";
+    save();
+  } else if (el.dataset.risk !== undefined) {
+    const r = state.projects.find((x) => x.id === projectDetail)?.risks?.[
+      Number(el.dataset.risk)
+    ];
+    if (r) {
+      r.resolved = el.checked;
+      save();
+    }
+  }
+});
+
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { merge, empty, publicData, groups, type Snapshot } from "./sync";
+const cloudUrl = "https://slqhibeqihdirlyjnbuq.supabase.co";
+let cloudKey = localStorage.getItem("mywork.public") || "";
+let client: SupabaseClient | undefined;
+let cloudSession: { access_token: string; user: { id: string } } | null = null,
+  cloudRevision: number | null = null,
+  cloudBusy = false,
+  cloudMessage = "Not connected";
+const ownerKey = "mywork.owner",
+  autoKey = "mywork.auto",
+  baseKey = "mywork.base";
+const automatic = () =>
+  !!cloudSession && localStorage.getItem(autoKey) === cloudSession.user.id;
+const native = location.hostname === "appassets.androidplatform.net";
+const redirectTo = native
+  ? "com.mywork.app://auth"
+  : location.origin + location.pathname;
+function cloudPanel() {
+  return `<section class="panel cloud-panel"><h2>Cloud workspace</h2>
+<p class="muted">Sync includes projects and all non-private tasks, meetings, notes and glossary records. Private items stay on this device. Disconnecting keeps local data. Use a separate browser profile on shared devices.</p>
+<p id="syncStatus" role="status">${esc(cloudMessage)}</p>
+${
+  cloudSession
+    ? `<div class="toolbar"><button id="enableSync" class="primary">${automatic() ? "Pause sync" : "Enable automatic sync"}</button><button id="syncNow">Sync now</button><button id="cloudLogout">Disconnect</button></div>
+<details><summary>v0.9 manual snapshot</summary><p>Separate snapshot for selected public standalone tasks only.</p><div class="toolbar"><button id="cloudPull">Download cloud tasks</button><button id="cloudPush">Upload selected tasks</button></div></details>`
+    : `<form id="cloudLogin" class="form"><label>Supabase publishable key<input name="key" required value="${esc(cloudKey)}" autocomplete="off"></label><label>Email<input name="email" type="email" autocomplete="email" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><div class="toolbar"><button class="primary">Sign in</button><button value="signup">Create account</button><button value="google" formnovalidate>Continue with Google</button></div></form>`
+}</section>`;
+}
+function connect() {
+  const sdk = createClient(cloudUrl, cloudKey, {
+    auth: { flowType: "pkce", detectSessionInUrl: true },
+  });
+  client = sdk;
+  sdk.auth.onAuthStateChange((event, session) => {
+    if (client !== sdk) return;
+    cloudSession = session;
+    if (event === "TOKEN_REFRESHED") return;
+    cloudMessage = session
+      ? "Signed in · " + session.user.email
+      : "Not connected";
+    if (!document.querySelector("dialog[open]")) render();
+    if (automatic()) schedule();
+  });
+  return sdk;
+}
+app.addEventListener("submit", (e) => {
+  if ((e.target as HTMLElement).id !== "cloudLogin") return;
+  e.preventDefault();
+  const f = new FormData(e.target as HTMLFormElement),
+    action = ((e as SubmitEvent).submitter as HTMLButtonElement)?.value;
+  const value = String(f.get("key")).trim();
+  let valid = /^sb_publishable_[\w-]+$/.test(value);
+  try {
+    valid ||=
+      JSON.parse(
+        atob(value.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
+      ).role === "anon";
+  } catch {}
+  if (!valid) return toast("Enter a public Supabase key only");
+  if (client && value !== cloudKey) {
+    client.auth.stopAutoRefresh();
+    client = undefined;
+  }
+  cloudKey = value;
+  localStorage.setItem("mywork.public", value);
+  const sdk = client ?? connect();
+  void cloudRun(async () => {
+    const credentials = {
+      email: String(f.get("email")),
+      password: String(f.get("password")),
+    };
+    const { error } =
+      action === "google"
+        ? await sdk.auth.signInWithOAuth({
+            provider: "google",
+            options: { redirectTo },
+          })
+        : action === "signup"
+          ? await sdk.auth.signUp({
+              ...credentials,
+              options: { emailRedirectTo: redirectTo },
+            })
+          : await sdk.auth.signInWithPassword(credentials);
+    if (error) throw error;
+    if (action === "signup" && !cloudSession)
+      cloudMessage = "Check your email to confirm your account.";
+  });
+});
+let timer: number,
+  syncing = false;
+function schedule() {
+  clearTimeout(timer);
+  if (automatic()) timer = window.setTimeout(() => exchange(), 800);
+}
+function statusMessage(message: string) {
+  cloudMessage = message;
+  for (const node of document.querySelectorAll("#syncStatus,#connectionStatus"))
+    node.textContent = message;
+}
+async function exchange(manual = false) {
+  if (
+    syncing ||
+    cloudBusy ||
+    storageError ||
+    !client ||
+    !cloudSession ||
+    (!manual && !automatic())
+  )
+    return;
+  if (!navigator.onLine)
+    return statusMessage("Offline · changes saved locally");
+  const owner = cloudSession.user.id;
+  if (localStorage.getItem(ownerKey) !== owner) return;
+  syncing = true;
+  try {
+    const { data, error } = await client
+      .from("mywork_v1")
+      .select("payload,revision")
+      .eq("owner_id", owner)
+      .maybeSingle();
+    if (error) throw error;
+    if (
+      cloudSession?.user.id !== owner ||
+      (!manual && !automatic()) ||
+      storageError
+    )
+      return;
+    const remote: Snapshot = data?.payload ?? empty();
+    for (const g of groups)
+      for (const r of remote[g]) {
+        if (
+          r.private !== false ||
+          typeof r.id !== "string" ||
+          typeof (g === "projects" ? r.name : r.title) !== "string" ||
+          (g === "tasks" && !statuses.includes(r.status as Status))
+        )
+          throw Error("Invalid cloud record");
+      }
+    const before = JSON.stringify(state);
+    if (localStorage.getItem(key) !== before)
+      return statusMessage("Workspace changed in another tab · reload to sync");
+    const device = {
+      tasks: state.tasks,
+      projects: state.projects,
+      entries: state.entries || [],
+    };
+    const base = JSON.parse(localStorage.getItem(baseKey) || "null") ?? empty();
+    const { result, conflicts } = merge(base, device, remote);
+    const candidate = { ...state };
+    for (const g of groups) {
+      const ids = new Set(publicData(device)[g].map((r) => r.id));
+      Object.assign(candidate, {
+        [g]: [...result[g], ...device[g].filter((r) => !ids.has(r.id))],
+      });
+    }
+    const changed = JSON.stringify(result) !== JSON.stringify(remote);
+    if (changed) {
+      const { error } = await client.rpc("mywork_save", {
+        expected: data?.revision ?? 0,
+        snapshot: result,
+      });
+      if (error) throw error;
+    }
+    if (cloudSession?.user.id !== owner) return;
+    if (
+      JSON.stringify(state) !== before ||
+      localStorage.getItem(key) !== before
+    ) {
+      schedule();
+      return;
+    }
+    if (JSON.stringify(candidate) !== before) {
+      localStorage.setItem(key, JSON.stringify(candidate));
+      state = candidate;
+      if (!document.querySelector("dialog[open],input:focus,textarea:focus"))
+        render();
+    }
+    localStorage.setItem(baseKey, JSON.stringify(result));
+    if (conflicts.length)
+      toast("Concurrent edits preserved · check conflict copies");
+    statusMessage("Synced · " + new Date().toLocaleTimeString());
+  } catch (e) {
+    statusMessage(
+      "Sync pending · " +
+        (e instanceof Error ? e.message : (e as { message: string }).message),
+    );
+  } finally {
+    syncing = false;
+  }
+}
+app.addEventListener("click", (e) => {
+  const id = (e.target as HTMLElement).closest("button")?.id;
+  if (!cloudSession || !["enableSync", "syncNow"].includes(id || "")) return;
+  const owner = cloudSession.user.id;
+  if (id === "enableSync" && automatic()) {
+    localStorage.removeItem(autoKey);
+    cloudMessage = "Paused";
+    render();
+    return;
+  }
+  if (localStorage.getItem(ownerKey) !== owner) {
+    if (localStorage.getItem(ownerKey))
+      return toast(
+        "Workspace linked to another account. Use a separate profile.",
+      );
+    if (
+      !confirm(
+        "Link this local workspace to " +
+          cloudSession.user.id +
+          " and sync all projects and non-private records?",
+      )
+    )
+      return;
+    localStorage.setItem(ownerKey, owner);
+  }
+  if (id === "enableSync") localStorage.setItem(autoKey, owner);
+  render();
+  void exchange(true);
+});
+window.addEventListener("online", schedule);
+window.addEventListener("offline", () => statusMessage("Offline · local mode"));
+window.setInterval(() => {
+  if (automatic()) void exchange();
+}, 30000);
+function eligible(t: Task) {
+  return t.private === false && !t.project && !t.deleted && !t.archived;
+}
+async function cloudRequest(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  prefer?: string,
+) {
+  const r = await fetch(cloudUrl + path, {
+    method,
+    headers: {
+      apikey: cloudKey,
+      "Content-Type": "application/json",
+      ...(cloudSession
+        ? { Authorization: "Bearer " + cloudSession.access_token }
+        : {}),
+      ...(prefer ? { Prefer: prefer } : {}),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!r.ok) throw new Error("Cloud request failed (" + r.status + ")");
+  return r.status === 204 ? null : r.json();
+}
+async function cloudRun(fn: () => Promise<void>) {
+  if (cloudBusy) return;
+  cloudBusy = true;
+  render();
+  try {
+    await fn();
+  } catch (e) {
+    cloudMessage = e instanceof Error ? e.message : "Cloud request failed";
+  } finally {
+    cloudBusy = false;
+    render();
+  }
+}
+app.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest("button");
+  if (!b || !cloudSession) return;
+  if (
+    (b.id === "cloudPull" || b.id === "cloudPush") &&
+    localStorage.getItem(ownerKey) &&
+    localStorage.getItem(ownerKey) !== cloudSession.user.id
+  )
+    return toast("Workspace linked to another account");
+  if (b.id === "cloudLogout") {
+    cloudSession = null;
+    localStorage.removeItem(autoKey);
+    void client?.auth.signOut({ scope: "local" });
+    cloudRevision = null;
+    cloudMessage = "Disconnected";
+    render();
+    return;
+  }
+  if (b.id === "cloudPull")
+    void cloudRun(async () => {
+      const records = await cloudRequest(
+        "/rest/v1/mywork_sync?select=revision,payload",
+      );
+      const row = records[0];
+      if (row) {
+        if (!Array.isArray(row.payload))
+          throw new Error("Invalid cloud payload");
+        if (
+          !confirm(
+            "Merge cloud tasks? Existing local tasks with matching IDs will be kept.",
+          )
+        )
+          return;
+        for (const t of row.payload) {
+          if (
+            t &&
+            typeof t.id === "string" &&
+            typeof t.title === "string" &&
+            typeof t.created === "string" &&
+            typeof t.date === "string" &&
+            statuses.includes(t.status) &&
+            eligible(t) &&
+            !state.tasks.some((x) => x.id === t.id)
+          )
+            state.tasks.push(t);
+        }
+        save();
+      }
+      cloudRevision = row?.revision ?? 0;
+      cloudMessage = "Downloaded. Local matching records retained.";
+    });
+  if (b.id === "cloudPush") {
+    if (cloudRevision === null) {
+      toast("Download first");
+      return;
+    }
+    const ids = new Set(selected);
+    const tasks = state.tasks.filter((t) => ids.has(t.id) && eligible(t));
+    if (!tasks.length) {
+      toast("Select eligible standalone tasks on Tasks page first");
+      return;
+    }
+    if (
+      !confirm(
+        "Upload " +
+          tasks.length +
+          " selected task titles and basic fields? This replaces the previous cloud snapshot.",
+      )
+    )
+      return;
+    void cloudRun(async () => {
+      const payload = tasks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        date: t.date,
+        status: t.status,
+        priority: t.priority,
+        created: t.created,
+        completed: t.completed,
+        private: false,
+        project: "",
+      }));
+      const result = await cloudRequest("/rest/v1/rpc/mywork_replace", "POST", {
+        expected_revision: cloudRevision,
+        new_payload: payload,
+      });
+      cloudRevision = Number(result);
+      cloudMessage = "Uploaded selected snapshot. Revision " + cloudRevision;
+    });
+  }
+});
+
+function reminders() {
+  return state.tasks
+    .filter((t) => active(t) && !t.deleted && !t.archived)
+    .flatMap((t) => {
+      const out: { task: Task; reason: string; day: string }[] = [];
+      for (const [day, reason] of [
+        [t.time ? t.date : undefined, "Scheduled · " + t.time],
+        [t.due, "Deadline"],
+        [t.nextFollow, "Follow-up"],
+        [t.promised, "Promised delivery"],
+      ])
+        if (day && day <= date(shift(new Date(), 2)))
+          out.push({ task: t, reason: reason!, day });
+      return out;
+    })
+    .sort((a, b) => a.day.localeCompare(b.day));
+}
+function reminderPanel() {
+  return `<section class="panel"><h2>Reminder center</h2><p class="muted">Overdue and upcoming within two days. In-app only.</p>${
+    reminders()
+      .map(
+        (r) =>
+          `<div class="task"><span><strong>${esc(r.task.title)}</strong><br><small>${esc(r.reason)} · ${esc(r.day)} · ${r.day < today() ? "Overdue" : r.day === today() ? "Today" : "Upcoming"}</small></span><button data-edit="${esc(r.task.id)}">Open</button></div>`,
+      )
+      .join("") || "<p>No upcoming reminders.</p>"
+  }</section>`;
+}
+function aiPrompt() {
+  return (
+    "Please suggest priorities, break tasks into actionable steps, identify missed follow-ups and blockers. Do not invent progress. Review all text for confidential information before sharing.\n" +
+    report()
+  );
+}
+function securityPanel() {
+  return `<section class="panel"><h2>Encrypted backup</h2><p class="muted">Password-protected export only. Local storage remains unencrypted. Keep the password safe.</p><button id="encryptBackup">Export encrypted backup</button> <button id="decryptBackup">Restore encrypted backup</button></section><section class="panel"><h2>Navigation</h2><p class="muted">Choose optional modules to show. Settings and More always remain accessible.</p>${["Calendar", "Projects", "Follow-ups", "Meetings", "Notes", "Glossary", "Reports", "Analytics", "AI Assistant", "Timeline"].map((x) => `<label class="checkline"><input type="checkbox" data-nav-option="${x}" ${state.hiddenNav?.includes(x) ? "" : "checked"}>${x}</label>`).join("")}</section>`;
+}
+const b64 = (a: Uint8Array) => {
+  let s = "";
+  for (const x of a) s += String.fromCharCode(x);
+  return btoa(s);
+};
+const unb64 = (s: string) => Uint8Array.from(atob(s), (x) => x.charCodeAt(0));
+async function backupKey(password: string, salt: Uint8Array) {
+  const k = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: "PBKDF2",
+      salt: new Uint8Array(salt),
+      iterations: 600000,
+      hash: "SHA-256",
+    },
+    k,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+function passwordDialog(
+  title: string,
+  fn: (p: string, file?: File) => Promise<void>,
+  restore = false,
+) {
+  const d = document.querySelector<HTMLDialogElement>("#modal")!;
+  d.innerHTML = `<form class="form"><h2>${title}</h2>${restore ? '<label>Backup file<input type="file" name="file" accept=".json" required></label>' : ""}<label>Password<input name="password" type="password" minlength="12" required autocomplete="off"></label>${restore ? "" : '<label>Confirm password<input name="confirm" type="password" required></label>'}<p role="alert" class="muted" id="backupError"></p><div class="form-actions"><button type="button" id="closeBackup">Cancel</button><button class="primary">${restore ? "Restore" : "Export"}</button></div></form>`;
+  d.showModal();
+  d.querySelector("#closeBackup")!.addEventListener("click", () => d.close());
+  d.querySelector("form")!.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target as HTMLFormElement),
+      pw = String(f.get("password")),
+      err = d.querySelector("#backupError")!,
+      btn = d.querySelector<HTMLButtonElement>("button.primary")!;
+    if (!restore && pw !== f.get("confirm")) {
+      err.textContent = "Passwords do not match";
+      return;
+    }
+    btn.disabled = true;
+    try {
+      await fn(pw, f.get("file") as File);
+      d.close();
+    } catch {
+      err.textContent =
+        "Operation failed. Check password, file and browser security support.";
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+app.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest("button");
+  if (b?.id === "encryptBackup")
+    passwordDialog("Encrypted backup", async (pw) => {
+      const salt = crypto.getRandomValues(new Uint8Array(16)),
+        iv = crypto.getRandomValues(new Uint8Array(12)),
+        k = await backupKey(pw, salt),
+        cipher = await crypto.subtle.encrypt(
+          { name: "AES-GCM", iv },
+          k,
+          new TextEncoder().encode(JSON.stringify(state)),
+        );
+      const url = URL.createObjectURL(
+        new Blob(
+          [
+            JSON.stringify({
+              format: "mywork-encrypted-v1",
+              salt: b64(salt),
+              iv: b64(iv),
+              cipher: b64(new Uint8Array(cipher)),
+            }),
+          ],
+          { type: "application/json" },
+        ),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "myWork-encrypted.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast("Encrypted backup generated");
+    });
+  if (b?.id === "decryptBackup")
+    passwordDialog(
+      "Restore encrypted backup",
+      async (pw, file) => {
+        if (!file || file.size > 20000000) throw Error();
+        const x = JSON.parse(await file.text());
+        if (x.format !== "mywork-encrypted-v1") throw Error();
+        const salt = unb64(x.salt),
+          iv = unb64(x.iv);
+        if (salt.length !== 16 || iv.length !== 12) throw Error();
+        const plain = await crypto.subtle.decrypt(
+          { name: "AES-GCM", iv },
+          await backupKey(pw, salt),
+          unb64(x.cipher),
+        );
+        const v = JSON.parse(new TextDecoder().decode(plain));
+        if (
+          v.version !== 1 ||
+          !Array.isArray(v.tasks) ||
+          !Array.isArray(v.projects) ||
+          !v.tasks.every(
+            (t: Task) =>
+              typeof t.id === "string" &&
+              typeof t.title === "string" &&
+              statuses.includes(t.status),
+          )
+        )
+          throw Error();
+        if (!confirm("Replace all local data with this backup?")) return;
+        localStorage.removeItem(autoKey);
+        state = v;
+        save();
+        toast("Backup restored");
+      },
+      true,
+    );
+});
+app.addEventListener("change", (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.dataset.navOption) {
+    const h = new Set(state.hiddenNav || []);
+    if (el.checked) h.delete(el.dataset.navOption);
+    else h.add(el.dataset.navOption);
+    state.hiddenNav = [...h];
+    save();
+  }
+});
+automate();
+try {
+  localStorage.setItem(key, JSON.stringify(state));
+} catch {
+  storageError = true;
+}
+render();
+if (cloudKey) connect();
+let lastAlert = "";
+function alertDue() {
+  const now = new Date(),
+    clock = now.toTimeString().slice(0, 5);
+  const count = state.tasks.filter(
+    (t) =>
+      !t.archived &&
+      !t.deleted &&
+      active(t) &&
+      t.date === today() &&
+      t.time === clock,
+  ).length;
+  if (count && lastAlert !== today() + clock) {
+    lastAlert = today() + clock;
+    toast(count + " scheduled task(s) due now");
+  }
+}
+setInterval(alertDue, 15000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    alertDue();
+    schedule();
+  }
+});
+if (
+  "serviceWorker" in navigator &&
+  location.protocol !== "file:" &&
+  location.hostname !== "appassets.androidplatform.net"
+)
+  navigator.serviceWorker.register("sw.js").catch(() => {});
